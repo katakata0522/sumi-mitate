@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>バーンってやったらさ、見えたんよ。｜墨見立 SUMI-MITATE</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f6f3ec'/%3E%3Ccircle cx='30' cy='28' r='16' fill='%230c0c10'/%3E%3Ccircle cx='45' cy='19' r='5' fill='%230c0c10'/%3E%3Ccircle cx='18' cy='44' r='4' fill='%230c0c10'/%3E%3Crect x='42' y='42' width='13' height='13' rx='2' fill='none' stroke='%23c92a18' stroke-width='3'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com" defer></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@500;700;900&family=Shippori+Mincho:wght@600;800&family=Yuji+Syuku&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- インラインSVGアイコンスプライト（OS絵文字を排除し世界観を統一） -->
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden;">
+    <defs>
+      <symbol id="icon-gallery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 10L12 4l9 6" />
+        <path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" />
+        <path d="M3 18h18M2 21h20" />
+      </symbol>
+      <symbol id="icon-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+      </symbol>
+      <symbol id="icon-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9.5" />
+        <path d="M9.4 9.2a2.7 2.7 0 0 1 5.1 1c0 1.8-2.5 2.3-2.5 3.8" />
+        <circle cx="12" cy="17.3" r="0.7" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="icon-volume-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 5L6 9H3v6h3l5 4V5z" />
+        <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+        <path d="M18.8 5.8a9 9 0 0 1 0 12.4" />
+      </symbol>
+      <symbol id="icon-volume-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 5L6 9H3v6h3l5 4V5z" />
+        <path d="M22 9l-6 6M16 9l6 6" />
+      </symbol>
+      <symbol id="icon-eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.6 2.6c.8-.8 2-.8 2.8 0l5 5c.8.8.8 2 0 2.8L12 20" />
+        <path d="M6.5 12.5l5 5" />
+      </symbol>
+      <symbol id="icon-zoom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="M20 20l-4.6-4.6" />
+        <path d="M10.5 7.8v5.4M7.8 10.5h5.4" />
+      </symbol>
+      <symbol id="icon-rotate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+        <path d="M21 3v5h-5" />
+      </symbol>
+      <symbol id="icon-splash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3.5c2.6 3.8 5.5 6.8 5.5 10.3a5.5 5.5 0 0 1-11 0c0-3.5 2.9-6.5 5.5-10.3z" />
+        <circle cx="19" cy="6" r="1.4" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+        <circle cx="12" cy="12" r="2.8" />
+      </symbol>
+      <symbol id="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
+        <path d="M21 3v5h-5" />
+        <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
+        <path d="M3 21v-5h5" />
+      </symbol>
+      <symbol id="icon-play" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+        <path d="M7 5.2v13.6c0 .7.8 1.1 1.4.7l10.6-6.8c.5-.3.5-1.1 0-1.4L8.4 4.5c-.6-.4-1.4 0-1.4.7z" />
+      </symbol>
+      <symbol id="icon-seal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="4" width="16" height="16" rx="2.5" />
+        <path d="M9 8.5h6M12 8.5v7M8.5 15.5h7" />
+      </symbol>
+      <symbol id="icon-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="18" cy="5" r="2.8" />
+        <circle cx="6" cy="12" r="2.8" />
+        <circle cx="18" cy="19" r="2.8" />
+        <path d="M8.6 13.4l6.8 4.2M15.4 6.4l-6.8 4.2" />
+      </symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 4v11" />
+        <path d="M7.5 10.5L12 15l4.5-4.5" />
+        <path d="M4 19h16" />
+      </symbol>
+      <symbol id="icon-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="2.5" />
+        <circle cx="8.5" cy="8.5" r="1.5" />
+        <path d="M21 15l-5-5L5 21" />
+      </symbol>
+      <symbol id="icon-columns" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M12 4v16" />
+      </symbol>
+      <symbol id="icon-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2.5" y="4.5" width="19" height="15" rx="2.2" />
+        <path d="M10 9.2l5.2 2.8L10 14.8V9.2z" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="icon-grid" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+        <circle cx="6" cy="6" r="1.8" /><circle cx="12" cy="6" r="1.8" /><circle cx="18" cy="6" r="1.8" />
+        <circle cx="6" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="18" cy="12" r="1.8" />
+        <circle cx="6" cy="18" r="1.8" /><circle cx="12" cy="18" r="1.8" /><circle cx="18" cy="18" r="1.8" />
+      </symbol>
+      <symbol id="icon-move" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v18M3 12h18" />
+        <path d="M9 6l3-3 3 3M15 18l-3 3-3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />
+      </symbol>
+      <symbol id="icon-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 16V5" />
+        <path d="M7.5 9.5L12 5l4.5 4.5" />
+        <path d="M4 19h16" />
+      </symbol>
+      <symbol id="icon-sparkle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z" />
+      </symbol>
+      <symbol id="icon-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 14L4 9l5-5" />
+        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+      </symbol>
+      <symbol id="icon-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M15 14l5-5-5-5" />
+        <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+      </symbol>
+      <symbol id="icon-sumi-splat" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+        <path d="M11.6 3.6c2.4-.3 4.8 1.2 5.7 3.4.8 1.9 2.7 3.1 2.9 5.2.2 2.4-1.5 4.6-3.6 5.7-2.2 1.2-5 1.8-7.4.9-2.3-.8-4.5-2.7-4.8-5.2-.3-2.3 1.4-4.3 2.8-6.1 1.2-1.6 2.3-3.6 4.4-3.9z" />
+        <circle cx="19.6" cy="5.4" r="1.6" />
+        <circle cx="4.8" cy="18.2" r="1.2" />
+      </symbol>
+    </defs>
+  </svg>
+
+  <main class="game-stage">
+    <!-- 上部ミニマルHUD（ゲームモード切替＆画廊・手引き・音） -->
+    <header class="top-hud">
+      <div class="hud-top-row">
+        <div class="hud-pill-group" role="tablist" aria-label="ゲームモード選択">
+          <button type="button" class="mode-btn active" id="modeFreeBtn">自由見立て</button>
+          <button type="button" class="mode-btn" id="modeChallengeBtn">お題60秒</button>
+        </div>
+
+        <div class="hud-utils">
+          <button type="button" class="icon-btn" id="openGalleryBtn" title="これまでに完成した作品のマイ画廊を開く">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-gallery"></use></svg>
+            <span class="hud-btn-text">画廊</span>
+            <span class="gallery-count-badge" id="galleryCountBadge">0</span>
+          </button>
+          <button type="button" class="icon-btn icon-only-chip help-chip-btn" id="openHelpBtn" title="道具と遊び方の手引きを開く" aria-label="道具と遊び方の説明">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-help"></use></svg>
+          </button>
+          <button type="button" class="icon-btn icon-only-chip" id="soundToggleBtn" title="サウンドON/OFF" aria-label="サウンド切替">
+            <svg class="ui-icon" aria-hidden="true"><use id="soundIconUse" href="#icon-volume-on"></use></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="center-prompt-badge hidden" id="promptBadge">
+        <span class="prompt-label" id="promptLabel">お題</span>
+        <span class="prompt-word" id="promptWord">龍</span>
+        <button type="button" class="pass-word-btn" id="passChallengeBtn" title="残り時間を10秒消費して別のお題に変更" style="display:none;">パス -10s</button>
+        <span class="timer-chip" id="timerChip" style="display:none;">60s</span>
+      </div>
+    </header>
+
+    <!-- 作画フェーズ専用：和紙・視点アクションバー（筆パレットと分離して直感化） -->
+    <nav class="paper-stage-bar hidden" id="paperStageBar" aria-label="和紙と墨の操作">
+      <button type="button" class="stage-chip-btn" id="resplatBtn" title="別の新しい墨をバーンし直す">
+        <svg class="ui-icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+        <span>別の墨</span>
+      </button>
+
+      <div class="paper-stage-right">
+        <button type="button" class="stage-chip-btn" id="rotateCanvasBtn" title="和紙を90度回転して別の見立て角度を探る">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate"></use></svg>
+          <span>回転</span>
+          <span class="stage-chip-val" id="rotateBtnLabel">0°</span>
+        </button>
+        <button type="button" class="stage-chip-btn" id="zoomToggleBtn" title="2倍ズーム（2本指ピンチで無段階拡大）で細部を描き込む">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-zoom"></use></svg>
+          <span id="zoomBtnLabel">拡大</span>
+        </button>
+        <button type="button" class="stage-chip-btn" id="compareDrawBtn" title="押している間、自分の線を透かして元の墨を確認">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-eye"></use></svg>
+          <span>元の墨</span>
+        </button>
+
+        <div class="extra-menu-anchor" id="extraMenuAnchor">
+          <button type="button" class="stage-chip-btn" id="extraToolsBtn" aria-expanded="false" aria-controls="extraToolsPopover" title="紅しぶき・前の墨・URL共有メニューを開く">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg>
+            <span>仕掛け</span>
+            <span class="extra-active-dot hidden" id="extraActiveDot" aria-hidden="true"></span>
+          </button>
+
+          <div class="extra-tools-popover hidden" id="extraToolsPopover" role="menu">
+            <button type="button" class="extra-menu-item" id="pinkSplashBtn" role="menuitem">
+              <span class="extra-item-icon pink-tone"><svg class="ui-icon" aria-hidden="true"><use href="#icon-splash"></use></svg></span>
+              <span class="extra-item-body">
+                <span class="extra-item-title">紅しぶきを重ねる<span class="extra-state-pill" id="pinkStatusBadge">OFF</span></span>
+                <span class="extra-item-desc">黒墨の上に鮮やかな紅の飛沫を追加／解除</span>
+              </span>
+            </button>
+            <button type="button" class="extra-menu-item" id="prevInkBtn" role="menuitem" disabled>
+              <span class="extra-item-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-undo"></use></svg></span>
+              <span class="extra-item-body">
+                <span class="extra-item-title">1つ前の墨に戻す</span>
+                <span class="extra-item-desc">直前に飛ばした墨と描きかけの線を復元</span>
+              </span>
+            </button>
+            <button type="button" class="extra-menu-item" id="seedShareBtn" role="menuitem">
+              <span class="extra-item-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-link"></use></svg></span>
+              <span class="extra-item-body">
+                <span class="extra-item-title">この墨のURLをコピー <span class="seed-id-text" id="seedLabel">#------</span></span>
+                <span class="extra-item-desc">友達と同じ墨の形で「何に見えるか」対決</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </nav>
+
+    <!-- 中央アリーナ -->
+    <section class="arena-middle" id="arenaMiddle">
+      <!-- 修正液（白）選択時のみ浮かぶスマート残量ゲージ（横幅を奪わず和紙を中央最大化） -->
+      <aside class="white-cylinder-hud inactive" id="whiteCylinderHud" aria-label="修正液残量">
+        <span class="cylinder-label">白残量</span>
+        <div class="cylinder-track">
+          <div class="cylinder-fill" id="cylinderFill"></div>
+        </div>
+        <span class="cylinder-pct" id="cylinderPct">100%</span>
+      </aside>
+
+      <!-- 3D黄金彫刻額装ユニット -->
+      <div class="artwork-frame-unit" id="artworkFrameUnit">
+        <div class="frame-inner-mat">
+          <div class="canvas-housing" id="canvasHousing">
+            <!-- 外側：ズーム＆パン制御ステージ -->
+            <div class="canvas-zoom-stage" id="canvasZoomStage">
+              <!-- 内側：0° / 90° / 180° / 270° 回転ステージ -->
+              <div class="canvas-rotate-stage" id="canvasRotateStage">
+                <canvas class="canvas-layer" id="splatCanvas" width="900" height="900"></canvas>
+                <canvas class="canvas-layer" id="drawCanvas" width="900" height="900"></canvas>
+                <canvas class="canvas-layer" id="fxCanvas" width="900" height="900"></canvas>
+              </div>
+            </div>
+
+            <div class="charge-aura-layer" id="chargeAuraLayer" aria-hidden="true"></div>
+            <div class="slam-impact-flash" id="slamImpactFlash" aria-hidden="true"></div>
+            <div class="frame-spotlight-glare"></div>
+            <div class="touch-brush-cursor" id="touchBrushCursor" data-tool="sumi"></div>
+            <div class="rotation-indicator-pill" id="rotationIndicatorPill">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate"></use></svg>
+              <span id="rotationIndicatorLabel">0°</span>
+            </div>
+
+            <!-- 拡大時のコンパクト移動バー＋折りたたみ式9方向ミニパッド -->
+            <div class="zoom-nav-overlay" id="zoomNavOverlay">
+              <div class="zoom-sub-row">
+                <button type="button" class="zoom-spot-btn" id="zoomGridToggleBtn" title="9方向ジャンプパッドを開閉">
+                  <svg class="ui-icon" aria-hidden="true"><use href="#icon-grid"></use></svg>
+                  <span>9方向</span>
+                </button>
+                <button type="button" class="zoom-spot-btn" id="zoomPanDragBtn" title="指やマウスドラッグで表示位置を自由移動">
+                  <svg class="ui-icon" aria-hidden="true"><use href="#icon-move"></use></svg>
+                  <span>移動</span>
+                </button>
+                <button type="button" class="zoom-spot-btn" id="zoomCloseBtn">×等倍</button>
+              </div>
+              <div class="zoom-grid-3x3 collapsed" id="zoomGrid3x3">
+                <button type="button" class="zoom-cell-btn" data-gx="0" data-gy="0" title="左上">↖</button>
+                <button type="button" class="zoom-cell-btn" data-gx="0.5" data-gy="0" title="上">↑</button>
+                <button type="button" class="zoom-cell-btn" data-gx="1" data-gy="0" title="右上">↗</button>
+                <button type="button" class="zoom-cell-btn" data-gx="0" data-gy="0.5" title="左端">←</button>
+                <button type="button" class="zoom-cell-btn active" data-gx="0.5" data-gy="0.5" title="中央">●</button>
+                <button type="button" class="zoom-cell-btn" data-gx="1" data-gy="0.5" title="右端">→</button>
+                <button type="button" class="zoom-cell-btn" data-gx="0" data-gy="1" title="左下">↙</button>
+                <button type="button" class="zoom-cell-btn" data-gx="0.5" data-gy="1" title="下">↓</button>
+                <button type="button" class="zoom-cell-btn" data-gx="1" data-gy="1" title="右下">↘</button>
+              </div>
+            </div>
+
+            <!-- ゲームタイトル画面（和紙上モード選択＆スワイプ発動対応） -->
+            <div class="canvas-idle-watermark" id="idleWatermark">
+              <div class="idle-seed-notice hidden" id="idleSeedNotice">挑戦状の墨 セット完了</div>
+              <div class="watermark-eyebrow">偶然の墨しぶきから、何かを見立てる</div>
+              <div class="watermark-kanji">墨見立</div>
+
+              <div class="idle-mode-picker" id="idleModePicker" role="group" aria-label="遊び方モード選択">
+                <button type="button" class="idle-mode-card active" data-selectmode="free">
+                  <span class="idle-mode-name">自由見立て</span>
+                  <span class="idle-mode-desc">制限時間なし・自由な発想</span>
+                </button>
+                <button type="button" class="idle-mode-card" data-selectmode="challenge">
+                  <span class="idle-mode-name">お題60秒</span>
+                  <span class="idle-mode-desc">無茶振りお題に強引に見立てる</span>
+                </button>
+              </div>
+
+              <div class="watermark-steps" aria-hidden="true">
+                <span class="wm-step"><em>壱</em>飛ばす</span>
+                <span class="wm-sep"></span>
+                <span class="wm-step"><em>弐</em>見立てて描く</span>
+                <span class="wm-sep"></span>
+                <span class="wm-step"><em>参</em>額装・出題</span>
+              </div>
+            </div>
+
+            <!-- 任意設定の落款印・透過サインオーバーレイ（常に額装の正位置で右下/左下に配置） -->
+            <div class="signature-overlay-box pos-right" id="signatureOverlayBox">
+              <canvas id="signatureOverlayCanvas" width="220" height="220"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- 立体真鍮ヘアライン銘板プレート -->
+        <div class="external-plaque-bar" id="framePlaque"></div>
+      </div>
+    </section>
+
+    <footer class="bottom-deck">
+      <!-- Phase 1: 飛沫前（主役ボタン＋溜め操作ヒント） -->
+      <div class="deck-panel active" id="deckPhase1">
+        <div class="phase1-launch-wrap">
+          <button type="button" class="slam-trigger-btn" id="slamBtn">バーンってやる</button>
+          <p class="slam-sub-hint">長押しで溜めて離す ／ 和紙を直接払っても発動</p>
+        </div>
+      </div>
+
+      <!-- Phase 2: 作画中（迷わない2段ゲーム筆パレット） -->
+      <div class="deck-panel" id="deckPhase2">
+        <div class="draw-dock">
+          <!-- 1段目：五つの筆（飛沫と同化する濃墨・淡墨を主役配置） -->
+          <div class="dock-brush-row" role="toolbar" aria-label="筆の種類">
+            <button type="button" class="tool-btn ink-primary active" id="toolSumiBtn" title="最初の飛沫と同化する漆黒の濃墨毛筆（滲み・掠れ・微細しぶきつき）">
+              <svg class="ink-swatch-icon sumi-swatch" aria-hidden="true"><use href="#icon-sumi-splat"></use></svg>
+              <span>濃墨</span>
+            </button>
+            <button type="button" class="tool-btn ink-primary" id="toolUsuzumiBtn" title="最初の墨を水で薄めた淡墨毛筆（陰影・奥行き・重ね塗り用）">
+              <svg class="ink-swatch-icon usuzumi-swatch" aria-hidden="true"><use href="#icon-sumi-splat"></use></svg>
+              <span>淡墨</span>
+            </button>
+            <button type="button" class="tool-btn" id="toolGoldBtn" title="仕上げに輝く金泥（ゴールド）筆">
+              <span class="tool-dot gold"></span>
+              <span>金泥</span>
+            </button>
+            <button type="button" class="tool-btn tool-white-btn" id="toolWhiteBtn" title="最初の墨を削り、白目やハイライトを入れられる修正液（太さ比例でゲージ消費）">
+              <span class="tool-dot white"></span>
+              <span>白修正</span>
+              <span class="white-mini-meter" aria-hidden="true"><span class="white-mini-fill" id="whiteMiniFill"></span></span>
+            </button>
+            <button type="button" class="tool-btn" id="toolEraserBtn" title="最初の墨は消さずに、自分が後から描いた線だけを消す">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-eraser"></use></svg>
+              <span>線消し</span>
+            </button>
+          </div>
+
+          <!-- 2段目：筆の太さ・戻る進む ＆ 主役クライマックスボタン「見えた！」 -->
+          <div class="dock-action-row">
+            <div class="size-selector" aria-label="筆の太さ">
+              <button type="button" class="size-btn" data-size="3" title="極細筆（瞳・牙・細部用）"><span style="width:4px;height:4px;"></span></button>
+              <button type="button" class="size-btn" data-size="6" title="細筆"><span style="width:7px;height:7px;"></span></button>
+              <button type="button" class="size-btn active" data-size="13" title="中筆"><span style="width:10px;height:10px;"></span></button>
+              <button type="button" class="size-btn" data-size="26" title="太筆"><span style="width:14px;height:14px;"></span></button>
+            </div>
+
+            <div class="tool-group history-group">
+              <button type="button" class="mini-action-btn icon-square-btn" id="undoBtn" title="1画戻る (Ctrl+Z)" aria-label="1画戻る" disabled>
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-undo"></use></svg>
+              </button>
+              <button type="button" class="mini-action-btn icon-square-btn" id="redoBtn" title="1画進む (Ctrl+Y)" aria-label="1画進む" disabled>
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-redo"></use></svg>
+              </button>
+            </div>
+
+            <button type="button" class="finish-cta-btn hero-reveal-btn" id="openRevealBtn">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-seal"></use></svg>
+              <span>見えた！</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phase 3: 額装タイムラプス＆クイズ出題・ギャラリー共有 -->
+      <div class="deck-panel" id="deckPhase3">
+        <div class="showcase-deck" id="showcaseDeck">
+          <!-- クイズ回答パネル（クイズ出題URLを開いた時のみ表示・横崩れゼロ設計） -->
+          <div class="quiz-guess-panel" id="quizGuessPanel">
+            <div class="quiz-guess-header">
+              <span class="quiz-status-label" id="quizStatusText">何が見えた？</span>
+              <div class="quiz-assist-group">
+                <button type="button" class="zoom-spot-btn" id="quizHintBtn" title="答えのヒントを1文字開ける">ヒント</button>
+                <button type="button" class="zoom-spot-btn" id="quizRevealBtn">答え</button>
+                <button type="button" class="zoom-spot-btn quiz-counter-btn" id="quizDrawSameInkBtn" title="作者と同じこの墨を使って、自分なら何に見立てるか描いてみる">同じ墨で描く</button>
+              </div>
+            </div>
+            <div class="quiz-guess-form">
+              <input type="text" class="quiz-guess-input" id="quizGuessInput" maxlength="24" placeholder="答えを入力（ひらがなOK）" autocomplete="off" />
+              <button type="button" class="finish-cta-btn quiz-submit-btn" id="quizSubmitBtn">回答</button>
+            </div>
+          </div>
+
+          <!-- 1段目：鑑賞ツールバー（均等4列） -->
+          <div class="showcase-viewer-bar">
+            <button type="button" class="sub-pill-btn" id="replayTimelapseBtn" title="筆運びのタイムラプスをもう一度再生">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-play"></use></svg>
+              <span>再生</span>
+            </button>
+            <button type="button" class="sub-pill-btn" id="compareShowcaseBtn" title="押している間、元の墨だけを表示">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-eye"></use></svg>
+              <span>元の墨</span>
+            </button>
+            <button type="button" class="sub-pill-btn" id="rotateShowcaseBtn" title="額装の向きを90度回転">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate"></use></svg>
+              <span>回転</span>
+            </button>
+            <button type="button" class="sub-pill-btn gold-accent" id="editStampShowcaseBtn" title="題名や落款印・サインを変更">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-seal"></use></svg>
+              <span>落款</span>
+            </button>
+          </div>
+
+          <!-- 2段目：主要アクション（3ボタンに集約しスマホ360pxでも余裕ある動線） -->
+          <div class="showcase-primary-row" id="showcasePrimaryRow">
+            <button type="button" class="sub-pill-btn gold-accent" id="openShareModalBtn">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-share"></use></svg>
+              <span>クイズ共有</span>
+            </button>
+            <button type="button" class="sub-pill-btn" id="openSaveModalBtn">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-download"></use></svg>
+              <span>作品保存</span>
+            </button>
+            <button type="button" class="finish-cta-btn" id="nextGameBtn">新たな墨へ</button>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <!-- 命名＆落款・サイン設定モーダル -->
+  <div class="revelation-modal" id="revelationModal" role="dialog" aria-modal="true" aria-labelledby="revelationLeadText">
+    <div class="revelation-box">
+      <p class="revelation-lead" id="revelationLeadText">「バーンってやったらさ、見えたんよ。</p>
+      <div class="revelation-input-wrap">
+        <input
+          type="text"
+          class="revelation-input"
+          id="artworkTitleInput"
+          maxlength="24"
+          placeholder="龍"
+          autocomplete="off"
+        />
+        <span class="revelation-suffix">が。」</span>
+      </div>
+      <p class="challenge-lock-notice hidden" id="challengeLockNotice">お題ムチャ振りモードのため、題名は固定されています</p>
+
+      <!-- 任意設定：落款印（名前入力）または透過サイン画像設定 -->
+      <div class="signature-config-card">
+        <div class="sig-header-row">
+          <span class="sig-title">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-seal"></use></svg>
+            <span>落款印・サイン</span>
+            <span class="opt-pill">任意</span>
+          </span>
+          <div class="sig-inline-row" id="sigPositionGroup">
+            <button type="button" class="sig-mini-chip" data-sigpos="left">左下</button>
+            <button type="button" class="sig-mini-chip active" data-sigpos="right">右下</button>
+          </div>
+        </div>
+
+        <div class="sig-tabs" role="tablist">
+          <button type="button" class="sig-tab-btn active" data-sigmode="none">なし（標準）</button>
+          <button type="button" class="sig-tab-btn" data-sigmode="stamp">名前で落款印</button>
+          <button type="button" class="sig-tab-btn" data-sigmode="image">透過サイン画像</button>
+        </div>
+
+        <!-- 名前落款印の設定パネル -->
+        <div class="sig-detail-body" id="sigBodyStamp">
+          <div class="sig-controls-col">
+            <input
+              type="text"
+              class="sig-text-input"
+              id="sigStampTextInput"
+              maxlength="6"
+              placeholder="自分の名前（例：裕人 / 小野）"
+              autocomplete="off"
+            />
+            <div class="sig-inline-row">
+              <button type="button" class="sig-mini-chip active" data-sealstyle="shubun" title="白地に赤い文字の伝統印">朱文（枠＋赤字）</button>
+              <button type="button" class="sig-mini-chip" data-sealstyle="hakubun" title="赤い朱肉に白抜き文字の重厚印">白文（赤塗り白字）</button>
+            </div>
+          </div>
+          <div class="sig-preview-well" title="落款印プレビュー">
+            <canvas id="sigPreviewCanvasStamp" width="160" height="160"></canvas>
+          </div>
+        </div>
+
+        <!-- 透過サイン画像アップロードパネル -->
+        <div class="sig-detail-body" id="sigBodyImage">
+          <div class="sig-controls-col">
+            <div class="sig-inline-row">
+              <label class="file-upload-label" for="sigImageFileInput">
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-upload"></use></svg>
+                <span>透過PNG / サイン画像を選択</span>
+              </label>
+              <input type="file" id="sigImageFileInput" accept="image/png,image/webp,image/svg+xml,image/gif,image/jpeg" style="display:none;" />
+            </div>
+            <div class="sig-inline-row">
+              <button type="button" class="sig-mini-chip" id="sigAutoKnockoutBtn" title="白背景のサイン画像を自動で背景透過します">
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg>
+                <span id="sigKnockoutLabel">白背景を自動透過: OFF</span>
+              </button>
+            </div>
+          </div>
+          <div class="sig-preview-well" title="サイン画像プレビュー">
+            <canvas id="sigPreviewCanvasImage" width="160" height="160"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="revelation-btns">
+        <button type="button" class="sub-pill-btn" id="cancelRevealBtn" style="padding: 0 14px;">戻る</button>
+        <button type="button" class="finish-cta-btn" id="confirmRevealBtn" style="flex:0 1 auto;">魂を込めて額装する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- クイズ出題・共有シートモーダル（初見でも違いが一目でわかる説明つき） -->
+  <div class="revelation-modal" id="shareActionModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="revelation-box action-sheet-box">
+      <div class="gallery-modal-header">
+        <h2 class="gallery-modal-title" id="shareModalTitle">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-share"></use></svg>
+          <span>クイズ出題・共有</span>
+        </h2>
+        <button type="button" class="sub-pill-btn" id="closeShareModalBtn" style="flex:0 0 auto;padding:0 12px;">閉じる</button>
+      </div>
+      <div class="sheet-card-list">
+        <button type="button" class="sheet-action-card primary-gold" id="shareQuizUrlBtn">
+          <div class="sheet-card-head">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg>
+            <span>「何が見えた？」クイズURLをコピー</span>
+          </div>
+          <p class="sheet-card-desc">題名を伏せたタイムラプスURLを発行し、LINEやSNSで友達に当てさせます</p>
+        </button>
+
+        <button type="button" class="sheet-action-card" id="shareSnsBtn">
+          <div class="sheet-card-head">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-share"></use></svg>
+            <span>作品画像つきでSNS・LINEへ共有</span>
+          </div>
+          <p class="sheet-card-desc">黄金額装された作品画像とクイズURLをスマホ共有シートまたはXへ送ります</p>
+        </button>
+
+        <button type="button" class="sheet-action-card" id="shareSameInkBtn">
+          <div class="sheet-card-head">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-link"></use></svg>
+            <span>同じ墨の形（問題）だけを共有</span>
+          </div>
+          <p class="sheet-card-desc">あなたの絵は見せず、この墨シードだけを友達に送って別解対決ができます</p>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 作品保存・カメラロール長押し対応プレビューモーダル -->
+  <div class="revelation-modal" id="saveActionModal" role="dialog" aria-modal="true" aria-labelledby="saveModalTitle">
+    <div class="revelation-box action-sheet-box save-sheet-box">
+      <div class="gallery-modal-header">
+        <h2 class="gallery-modal-title" id="saveModalTitle">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-download"></use></svg>
+          <span>作品を保存</span>
+        </h2>
+        <button type="button" class="sub-pill-btn" id="closeSaveModalBtn" style="flex:0 0 auto;padding:0 12px;">閉じる</button>
+      </div>
+
+      <div class="sig-tabs" role="tablist" aria-label="保存画像の形式">
+        <button type="button" class="sig-tab-btn active" data-savekind="framed">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-image"></use></svg>
+          <span>額装作品</span>
+        </button>
+        <button type="button" class="sig-tab-btn" data-savekind="compare">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-columns"></use></svg>
+          <span>Before / After 比較</span>
+        </button>
+      </div>
+
+      <div class="save-preview-stage">
+        <img id="savePreviewImg" alt="保存用完成作品プレビュー" />
+      </div>
+      <p class="save-longpress-hint">スマホの方は上の画像を長押しして「写真に保存」も選べます</p>
+
+      <div class="save-sheet-actions">
+        <button type="button" class="finish-cta-btn save-primary-share-btn" id="saveViaShareBtn">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-download"></use></svg>
+          <span>写真に保存 / 端末へ書き出す</span>
+        </button>
+        <div class="save-sub-grid">
+          <button type="button" class="sub-pill-btn" id="saveImageBtn">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-image"></use></svg>
+            <span>額装PNG</span>
+          </button>
+          <button type="button" class="sub-pill-btn" id="saveCompareImageBtn">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-columns"></use></svg>
+            <span>比較PNG</span>
+          </button>
+          <button type="button" class="sub-pill-btn gold-accent" id="saveVideoBtn">
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-film"></use></svg>
+            <span>動画保存</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 初心者向け「？」道具・遊び方ガイドモーダル -->
+  <div class="revelation-modal" id="helpGuideModal" role="dialog" aria-modal="true" aria-labelledby="helpGuideTitle">
+    <div class="revelation-box help-modal-box">
+      <div class="gallery-modal-header">
+        <h2 class="gallery-modal-title" id="helpGuideTitle">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-help"></use></svg>
+          <span>墨見立の手引き</span>
+          <span class="opt-pill">道具と遊び方</span>
+        </h2>
+        <button type="button" class="sub-pill-btn" id="closeHelpBtn" style="flex:0 0 auto;padding:0 12px;">閉じる</button>
+      </div>
+
+      <div class="help-scroll-body">
+        <section class="help-section">
+          <h3 class="help-sec-heading">遊び方の流れ</h3>
+          <ol class="help-step-list">
+            <li><strong>墨を飛ばす：</strong>「バーンってやる」を押すか和紙を払うと、偶然の墨飛沫が生まれます。</li>
+            <li><strong>見立てて描く：</strong>墨の形を回転・拡大して眺め、何に見えるか最小限の筆致で描き足します。</li>
+            <li><strong>額装・クイズ出題：</strong>「見えた！」で題名と落款を入れると黄金額装され、友達へ当てっこURLを出せます。</li>
+          </ol>
+        </section>
+
+        <section class="help-section">
+          <h3 class="help-sec-heading">五つの筆と和紙の仕掛け</h3>
+          <div class="help-item-grid">
+            <div class="help-item">
+              <div class="help-item-name"><svg class="ink-swatch-icon sumi-swatch" aria-hidden="true"><use href="#icon-sumi-splat"></use></svg>濃墨（こずみ）</div>
+              <p>最初の墨しぶきと同じ色・滲み・掠れ・微細飛沫で同化する漆黒の毛筆。</p>
+            </div>
+            <div class="help-item">
+              <div class="help-item-name"><svg class="ink-swatch-icon usuzumi-swatch" aria-hidden="true"><use href="#icon-sumi-splat"></use></svg>淡墨（うすずみ）</div>
+              <p>墨を水で薄めた水墨表現。重ね塗りで奥行き・陰影・煙・毛並みを描けます。</p>
+            </div>
+            <div class="help-item">
+              <div class="help-item-name"><span class="tool-dot gold"></span>金泥（きんでい）</div>
+              <p>輝く金筆。完成時のタイムラプスで金粉が舞い降ります。</p>
+            </div>
+            <div class="help-item">
+              <div class="help-item-name"><span class="tool-dot white"></span>白修正（太さ比例ゲージ）</div>
+              <p>最初の墨を削ったり白目・光を入れられます。細い筆ほど長く描けます。</p>
+            </div>
+            <div class="help-item">
+              <div class="help-item-name"><svg class="ui-icon" aria-hidden="true"><use href="#icon-eraser"></use></svg>線消し</div>
+              <p>最初の墨しぶきは残したまま、自分が後から描いた線だけを消せます。</p>
+            </div>
+            <div class="help-item">
+              <div class="help-item-name"><svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate"></use></svg>回転・拡大・元の墨・仕掛け</div>
+              <p>和紙上のバーで90°回転・拡大・元の墨比較が可能。「仕掛け」から紅しぶき追加や前の墨への復元、同じ墨URL共有が使えます。</p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- マイ画廊（ギャラリー）モーダル -->
+  <div class="revelation-modal" id="galleryModal" role="dialog" aria-modal="true" aria-labelledby="galleryModalTitle">
+    <div class="revelation-box gallery-modal-box">
+      <div class="gallery-modal-header">
+        <h2 class="gallery-modal-title" id="galleryModalTitle">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-gallery"></use></svg>
+          <span>マイ画廊</span>
+          <span class="opt-pill">保存作品</span>
+        </h2>
+        <button type="button" class="sub-pill-btn" id="closeGalleryBtn" style="flex:0 0 auto;padding:0 12px;">閉じる</button>
+      </div>
+      <div class="gallery-grid" id="galleryGrid"></div>
+    </div>
+  </div>
+
+  <!-- 誤消去防止の確認モーダル -->
+  <div class="revelation-modal" id="confirmActionModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalMessage">
+    <div class="revelation-box confirm-modal-box">
+      <p class="confirm-modal-text" id="confirmModalMessage">現在描いている途中の線を破棄して、新しい墨へ切り替えますか？</p>
+      <div class="revelation-btns">
+        <button type="button" class="sub-pill-btn" id="confirmCancelBtn" style="padding: 0 16px;">キャンセル</button>
+        <button type="button" class="finish-cta-btn" id="confirmProceedBtn" style="flex:0 1 auto;">切り替える</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div class="toast-msg" id="toastMsg" role="status" aria-live="polite"></div>
+
+  <!-- モジュールスクリプト群 -->
+  <script src="./js/config.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/splat-engine.js"></script>
+  <script src="./js/brush-engine.js"></script>
+  <script src="./js/signature-engine.js"></script>
+  <script src="./js/exporter.js"></script>
+  <script src="./js/app.js"></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.SumiMitate && typeof window.SumiMitate.initSumiMitateApp === 'function') {
+        window.SumiMitate.initSumiMitateApp();
+      }
+    });
+  </script>
+</body>
+</html>
