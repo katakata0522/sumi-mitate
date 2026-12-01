@@ -10,7 +10,11 @@
     ? require('./config.js')
     : exports;
   const CANVAS_SIZE = baseConfig.CANVAS_SIZE || 900;
-  const formatPlaqueText = baseConfig.formatPlaqueText || ((t) => `「バーンってやったらさ、見えたんよ。${t || '龍'}が。」`);
+  const formatPlaqueText = baseConfig.formatPlaqueText || ((t) => `「見えたんよ、${t || '龍'}が。」`);
+  const evaluateMitateStyle = baseConfig.evaluateMitateStyle || ((strokes) => ({
+    strokeCount: Array.isArray(strokes) ? strokes.length : 0,
+    rankTitle: '粋な見立て'
+  }));
 
   function fillBevelPolygon(ctx, pts, fillStyle) {
     ctx.save();
@@ -597,16 +601,20 @@
       };
 
       let syncRafId = null;
-      const syncFrame = () => {
-        const showStamp = this.signatureOverlayBox.classList.contains('visible');
-        this.renderCompositeFramedCanvas(recCtx, recCanvas.width, recCanvas.height, showStamp, true, null, false);
-        if (state.isRecordingVideo) {
-          syncRafId = requestAnimationFrame(syncFrame);
-        }
-      };
+      let stopHoldTimer = null;
+      let recordingCleanedUp = false;
 
-      recorder.onstop = () => {
-        if (syncRafId) cancelAnimationFrame(syncRafId);
+      const cleanupRecordingState = () => {
+        if (recordingCleanedUp) return;
+        recordingCleanedUp = true;
+        if (syncRafId !== null) {
+          cancelAnimationFrame(syncRafId);
+          syncRafId = null;
+        }
+        if (stopHoldTimer !== null) {
+          clearTimeout(stopHoldTimer);
+          stopHoldTimer = null;
+        }
         state.isRecordingVideo = false;
         if (this.saveVideoBtn) {
           this.saveVideoBtn.disabled = false;
@@ -618,6 +626,28 @@
         }
         if (typeof this.onRecordingStateChange === 'function') {
           this.onRecordingStateChange(false);
+        }
+      };
+
+      const syncFrame = () => {
+        const showStamp = this.signatureOverlayBox.classList.contains('visible');
+        this.renderCompositeFramedCanvas(recCtx, recCanvas.width, recCanvas.height, showStamp, true, null, false);
+        if (state.isRecordingVideo) {
+          syncRafId = requestAnimationFrame(syncFrame);
+        }
+      };
+
+      recorder.onerror = () => {
+        this.cancelTimelapse();
+        cleanupRecordingState();
+        this.showToast('動画書き出しに失敗しました（静止画保存をお試しください）');
+      };
+
+      recorder.onstop = () => {
+        cleanupRecordingState();
+        if (chunks.length === 0) {
+          this.showToast('動画データの生成に失敗しました');
+          return;
         }
 
         const blob = new Blob(chunks, { type: chosenMime || 'video/webm' });
@@ -631,12 +661,19 @@
         this.showToast('音声つきタイムラプス動画を保存しました');
       };
 
-      recorder.start();
+      try {
+        recorder.start();
+      } catch (_) {
+        cleanupRecordingState();
+        this.exportFramedImage();
+        return;
+      }
       syncFrame();
 
       this.playTimelapseAnimation(() => {
         // Hold for 1800ms after timelapse completion so gold shower, stamp & finished artwork linger
-        setTimeout(() => {
+        stopHoldTimer = setTimeout(() => {
+          stopHoldTimer = null;
           if (recorder && recorder.state === 'recording') {
             recorder.stop();
           }

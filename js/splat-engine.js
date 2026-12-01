@@ -1,7 +1,10 @@
 /**
  * 墨見立 SUMI-MITATE — Washi Texture & Procedural Sumi Splatter Engine
  * Generates deterministic, organic ink splatters (blobs, directional teardrops,
- * nijimi bleed, and gravity drips) with command memoization and zero-allocation blob drawing.
+ * nijimi bleed, and gravity drips) driven by seed AND real physical slam power / swipe direction.
+ *
+ * SACRED SPECIFICATION: All primary splatter positions strictly remain within
+ * the upper 3%–64% Y-coordinate zone (see SPECIFICATIONS.md Section 1).
  */
 (function (exports) {
   'use strict';
@@ -11,6 +14,10 @@
     : exports;
   const CANVAS_SIZE = baseConfig.CANVAS_SIZE || 900;
   const createSeededRandom = baseConfig.createSeededRandom;
+  const normalizeSplatOpts = baseConfig.normalizeSplatOpts || ((o) => ({
+    power: o && typeof o.power === 'number' ? Math.max(0, Math.min(2, Math.round(o.power))) : 1,
+    dir: o && typeof o.dir === 'number' ? Math.max(0, Math.min(4, Math.round(o.dir))) : 0
+  }));
 
   let _cachedCmdKey = '';
   let _cachedCommands = null;
@@ -36,8 +43,15 @@
     return { x, y, angle: Math.atan2(dy, dx) };
   }
 
-  function buildSplatterDrawCommands(seed, includePink = false) {
-    const cacheKey = `${seed}:${includePink ? 1 : 0}`;
+  /**
+   * Builds deterministic splatter drawing commands.
+   * @param {number} seed - 6-digit ink seed
+   * @param {boolean} includePink - whether to overlay crimson splash streams
+   * @param {{power?: number, dir?: number}} splatOpts - physical charge power (0..2) & swipe direction (0..4)
+   */
+  function buildSplatterDrawCommands(seed, includePink = false, splatOpts = null) {
+    const opts = normalizeSplatOpts(splatOpts);
+    const cacheKey = `${seed}:${includePink ? 1 : 0}:p${opts.power}d${opts.dir}`;
     if (_cachedCmdKey === cacheKey && _cachedCommands) {
       return _cachedCommands;
     }
@@ -54,7 +68,12 @@
     const MIN_Y = CANVAS_SIZE * 0.03;
     const MAX_Y = CANVAS_SIZE * 0.64;
 
-    const streamCount = 4 + Math.floor(rand() * 3);
+    // Charge power scales stream richness, shape scale & splash spread authentically
+    const powerStreamDelta = opts.power === 2 ? 2 : (opts.power === 0 ? -1 : 0);
+    const powerScaleMult = opts.power === 2 ? 1.18 : (opts.power === 0 ? 0.84 : 1.0);
+    const powerDensityMult = opts.power === 2 ? 1.24 : (opts.power === 0 ? 0.72 : 1.0);
+
+    const streamCount = Math.max(3, 4 + Math.floor(rand() * 3) + powerStreamDelta);
     const xZones = [
       [0.02, 0.24],
       [0.20, 0.48],
@@ -75,11 +94,31 @@
       const startZone = xZones[s % xZones.length];
       const endZone = xZones[(s + 2 + Math.floor(rand() * 3)) % xZones.length];
 
-      const x0 = CANVAS_SIZE * (startZone[0] + rand() * (startZone[1] - startZone[0]));
-      const y0 = CANVAS_SIZE * (0.14 + rand() * 0.48);
+      let x0 = CANVAS_SIZE * (startZone[0] + rand() * (startZone[1] - startZone[0]));
+      let y0 = CANVAS_SIZE * (0.14 + rand() * 0.48);
 
-      const x3 = CANVAS_SIZE * (endZone[0] + rand() * (endZone[1] - endZone[0]));
-      const y3 = CANVAS_SIZE * (0.04 + rand() * 0.54);
+      let x3 = CANVAS_SIZE * (endZone[0] + rand() * (endZone[1] - endZone[0]));
+      let y3 = CANVAS_SIZE * (0.04 + rand() * 0.54);
+
+      // Apply authentic directional bias when user swipes across the washi paper
+      // while staying strictly inside MIN_X..MAX_X and MIN_Y..MAX_Y (3%..64%)!
+      if (opts.dir === 1) {
+        // Right flick -> sweep left-to-right
+        x0 = CANVAS_SIZE * (0.04 + rand() * 0.34);
+        x3 = CANVAS_SIZE * (0.60 + rand() * 0.36);
+      } else if (opts.dir === 2) {
+        // Left flick <- sweep right-to-left
+        x0 = CANVAS_SIZE * (0.62 + rand() * 0.34);
+        x3 = CANVAS_SIZE * (0.04 + rand() * 0.36);
+      } else if (opts.dir === 3) {
+        // Upward flick ↑ launch from mid-band toward upper rim
+        y0 = CANVAS_SIZE * (0.40 + rand() * 0.22);
+        y3 = CANVAS_SIZE * (0.04 + rand() * 0.22);
+      } else if (opts.dir === 4) {
+        // Downward slam ↓ strike from upper rim into mid-band (clamped <= 64%)
+        y0 = CANVAS_SIZE * (0.05 + rand() * 0.20);
+        y3 = CANVAS_SIZE * (0.38 + rand() * 0.24);
+      }
 
       const x1 = CANVAS_SIZE * (0.02 + rand() * 0.96);
       const y1 = CANVAS_SIZE * (0.03 + rand() * 0.58);
@@ -91,9 +130,9 @@
         p1: { x: x1, y: y1 },
         p2: { x: x2, y: y2 },
         p3: { x: x3, y: y3 },
-        shapeScale: 0.42 + rand() * 0.22,
+        shapeScale: (0.42 + rand() * 0.22) * powerScaleMult,
         inkType: 'black',
-        timeOffset: s * 0.04
+        timeOffset: s * 0.036
       });
     }
 
@@ -132,9 +171,9 @@
       const isPink = st.inkType === 'pink';
       const sc = st.shapeScale;
 
-      const strandCount = isPink ? 7 : (11 + Math.floor(rand() * 7));
+      const strandCount = isPink ? 7 : Math.max(7, Math.round((11 + Math.floor(rand() * 7)) * powerDensityMult));
       for (let b = 0; b < strandCount; b++) {
-        const spreadWidth = (rand() - 0.5) * 115;
+        const spreadWidth = (rand() - 0.5) * (opts.power === 2 ? 132 : (opts.power === 0 ? 92 : 115));
         const tStart = rand() * 0.15;
         const tEnd = 0.65 + rand() * 0.35;
         const steps = isPink ? 20 : 28;
@@ -171,7 +210,7 @@
         }
       }
 
-      const clusterCount = isPink ? 4 : (6 + Math.floor(rand() * 5));
+      const clusterCount = isPink ? 4 : Math.max(4, Math.round((6 + Math.floor(rand() * 5)) * powerDensityMult));
       for (let c = 0; c < clusterCount; c++) {
         const t = rand() * 0.92;
         const pt = getCubicBezierPoint(t, st.p0, st.p1, st.p2, st.p3);
@@ -227,18 +266,19 @@
           });
         }
 
-        if (!isPink && rand() > 0.65 && dripCandidates.length < 5) {
+        if (!isPink && rand() > 0.65 && dripCandidates.length < (opts.power === 2 ? 6 : 5)) {
           dripCandidates.push({ x: cx, y: cy + ry * 0.5 });
         }
       }
 
-      const splashCount = isPink ? 50 : (95 + Math.floor(rand() * 45));
+      const splashCount = isPink ? 50 : Math.max(60, Math.round((95 + Math.floor(rand() * 45)) * powerDensityMult));
+      const maxSplashDist = opts.power === 2 ? 225 : (opts.power === 0 ? 155 : 190);
       for (let i = 0; i < splashCount; i++) {
         const t = rand();
         const pt = getCubicBezierPoint(t, st.p0, st.p1, st.p2, st.p3);
 
-        const fanAngle = pt.angle + (rand() - 0.5) * 2.4;
-        const dist = 6 + Math.pow(rand(), 1.2) * 190;
+        const fanAngle = pt.angle + (rand() - 0.5) * (opts.dir !== 0 ? 1.75 : 2.4);
+        const dist = 6 + Math.pow(rand(), 1.2) * maxSplashDist;
         const sx = pt.x + Math.cos(fanAngle) * dist;
         const sy = pt.y + Math.sin(fanAngle) * dist * 0.75;
 
@@ -273,10 +313,10 @@
       }
     }
 
-    const maxDrips = Math.min(4, dripCandidates.length);
+    const maxDrips = Math.min(opts.power === 2 ? 5 : 4, dripCandidates.length);
     for (let d = 0; d < maxDrips; d++) {
       const origin = dripCandidates[d];
-      const dripLen = 24 + rand() * 48;
+      const dripLen = (24 + rand() * 48) * (opts.power === 2 ? 1.18 : 1.0);
       const segments = 12;
       let curX = origin.x;
       let curY = origin.y;
@@ -446,7 +486,7 @@
       this.brightWashiOffCtx = this.brightWashiOffscreen.getContext('2d');
       this.brightWashiPattern = null;
 
-      this._cachedBlackSeed = 0;
+      this._cachedBlackKey = '';
       this._cachedBlackCanvas = document.createElement('canvas');
       this._cachedBlackCanvas.width = CANVAS_SIZE;
       this._cachedBlackCanvas.height = CANVAS_SIZE;
@@ -456,42 +496,127 @@
     initWashiBaseAndPattern() {
       const ctx = this.washiOffCtx;
       ctx.save();
+
+      // Warm handmade Echizen washi base tone with gentle center luminance
       const grad = ctx.createRadialGradient(
-        CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.1,
-        CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.75
+        CANVAS_SIZE * 0.48, CANVAS_SIZE * 0.44, CANVAS_SIZE * 0.06,
+        CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.78
       );
-      grad.addColorStop(0, '#f8f5ef');
-      grad.addColorStop(1, '#ece6d8');
+      grad.addColorStop(0, '#faf6ec');
+      grad.addColorStop(0.60, '#f1e9d9');
+      grad.addColorStop(1, '#e1d6c0');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-      ctx.strokeStyle = 'rgba(130, 115, 95, 0.045)';
+      // Traditional sugeta (bamboo mold) subtle horizontal laid lines
+      ctx.strokeStyle = 'rgba(128, 108, 82, 0.048)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let i = 0; i < 140; i++) {
-        const x = (i * 97) % CANVAS_SIZE;
-        const y = (i * 53) % CANVAS_SIZE;
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + ((i % 3) - 1) * 18, y + 12);
+      for (let y = 0; y < CANVAS_SIZE; y += 6) {
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(CANVAS_SIZE, y + 0.5);
       }
       ctx.stroke();
+
+      const rand = createSeededRandom(424242);
+
+      // Subtle warm-taupe organic clouding for handmade pulp depth
+      for (let c = 0; c < 22; c++) {
+        const cx = rand() * CANVAS_SIZE;
+        const cy = rand() * CANVAS_SIZE;
+        const cr = 70 + rand() * 150;
+        const pGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, cr);
+        pGrad.addColorStop(0, 'rgba(182, 160, 126, 0.056)');
+        pGrad.addColorStop(1, 'rgba(182, 160, 126, 0)');
+        ctx.fillStyle = pGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Fine curved mulberry micro-fibers
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 520; i++) {
+        const x = rand() * CANVAS_SIZE;
+        const y = rand() * CANVAS_SIZE;
+        const len = 10 + rand() * 34;
+        const ang = rand() * Math.PI * 2;
+        const bend = (rand() - 0.5) * 15;
+        ctx.strokeStyle = rand() > 0.36
+          ? `rgba(136, 114, 84, ${(0.052 + rand() * 0.062).toFixed(3)})`
+          : `rgba(255, 253, 248, ${(0.24 + rand() * 0.24).toFixed(3)})`;
+        ctx.lineWidth = 0.55 + rand() * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(
+          x + Math.cos(ang) * len * 0.5 - Math.sin(ang) * bend,
+          y + Math.sin(ang) * len * 0.5 + Math.cos(ang) * bend,
+          x + Math.cos(ang) * len,
+          y + Math.sin(ang) * len
+        );
+        ctx.stroke();
+      }
+
+      // Signature long sweeping kozo mulberry strands
+      for (let k = 0; k < 32; k++) {
+        const sx = rand() * CANVAS_SIZE;
+        const sy = rand() * CANVAS_SIZE;
+        const slen = 52 + rand() * 108;
+        const sang = rand() * Math.PI * 2;
+        const c1x = sx + Math.cos(sang + 0.35) * slen * 0.35;
+        const c1y = sy + Math.sin(sang + 0.35) * slen * 0.35;
+        const c2x = sx + Math.cos(sang - 0.35) * slen * 0.72;
+        const c2y = sy + Math.sin(sang - 0.35) * slen * 0.72;
+        const ex = sx + Math.cos(sang) * slen;
+        const ey = sy + Math.sin(sang) * slen;
+        ctx.strokeStyle = k % 3 === 0
+          ? 'rgba(255, 252, 245, 0.44)'
+          : 'rgba(142, 114, 78, 0.165)';
+        ctx.lineWidth = 0.9 + rand() * 1.05;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+        ctx.stroke();
+      }
+
+      // Whisper-subtle antique kinpaku (gold leaf) flecks scattered sparingly
+      for (let g = 0; g < 28; g++) {
+        const gx = 28 + rand() * (CANVAS_SIZE - 56);
+        const gy = 28 + rand() * (CANVAS_SIZE - 56);
+        const gr = 1.2 + rand() * 2.3;
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.rotate(rand() * Math.PI);
+        ctx.fillStyle = `rgba(190, 148, 52, ${(0.24 + rand() * 0.28).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(-gr, -gr * 0.5);
+        ctx.lineTo(gr * 0.8, -gr * 0.9);
+        ctx.lineTo(gr, gr * 0.6);
+        ctx.lineTo(-gr * 0.6, gr * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Subtle warm recessed edge shading for physical paper depth
+      const edgeRim = ctx.createRadialGradient(
+        CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.40,
+        CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.74
+      );
+      edgeRim.addColorStop(0, 'rgba(78, 60, 38, 0)');
+      edgeRim.addColorStop(1, 'rgba(78, 60, 38, 0.135)');
+      ctx.fillStyle = edgeRim;
+      ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+
       ctx.restore();
       this.washiPattern = this.drawCtx.createPattern(this.washiOffscreen, 'no-repeat');
 
       const bCtx = this.brightWashiOffCtx;
       bCtx.save();
-      bCtx.fillStyle = '#f8f5ee';
+      bCtx.fillStyle = '#fcfaf4';
       bCtx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-      bCtx.strokeStyle = 'rgba(140, 128, 108, 0.04)';
-      bCtx.lineWidth = 1;
-      bCtx.beginPath();
-      for (let i = 0; i < 100; i++) {
-        const x = (i * 89) % CANVAS_SIZE;
-        const y = (i * 61) % CANVAS_SIZE;
-        bCtx.moveTo(x, y);
-        bCtx.lineTo(x + ((i % 3) - 1) * 14, y + 10);
-      }
-      bCtx.stroke();
+      bCtx.globalAlpha = 0.24;
+      bCtx.drawImage(this.washiOffscreen, 0, 0);
       bCtx.restore();
       this.brightWashiPattern = this.drawCtx.createPattern(this.brightWashiOffscreen, 'no-repeat');
     }
@@ -507,18 +632,20 @@
       }
     }
 
-    animateSumiSplatter(seed, includePink = false, instant = false) {
+    animateSumiSplatter(seed, includePink = false, instant = false, splatOpts = null) {
       this.cancelAnimation();
+      const opts = normalizeSplatOpts(splatOpts);
+      const blackKey = `${seed}:p${opts.power}d${opts.dir}`;
 
-      if (instant && !includePink && this._cachedBlackSeed === seed) {
+      if (instant && !includePink && this._cachedBlackKey === blackKey) {
         this.splatCtx.drawImage(this._cachedBlackCanvas, 0, 0);
         return;
       }
 
-      // 既存の黒墨キャッシュがある状態で「🌸紅」を追加した場合は、黒墨を消さずに上から紅飛沫のみをアニメーション合成する
-      if (!instant && includePink && this._cachedBlackSeed === seed) {
+      // 既存の黒墨キャッシュがある状態で「紅しぶき」を追加した場合は、黒墨を消さずに上から紅飛沫のみをアニメーション合成する
+      if (!instant && includePink && this._cachedBlackKey === blackKey) {
         this.splatCtx.drawImage(this._cachedBlackCanvas, 0, 0);
-        const allCommands = buildSplatterDrawCommands(seed, true);
+        const allCommands = buildSplatterDrawCommands(seed, true, opts);
         const pinkCommands = allCommands.filter((c) => c.inkType === 'pink');
         if (pinkCommands.length === 0) return;
 
@@ -553,7 +680,7 @@
       }
 
       this.drawWashiBackground(this.splatCtx);
-      const commands = buildSplatterDrawCommands(seed, includePink);
+      const commands = buildSplatterDrawCommands(seed, includePink, opts);
 
       if (instant) {
         for (let i = 0; i < commands.length; i++) {
@@ -561,7 +688,7 @@
         }
         if (!includePink) {
           this._cachedBlackCtx.drawImage(this.splatCtx.canvas, 0, 0);
-          this._cachedBlackSeed = seed;
+          this._cachedBlackKey = blackKey;
         }
         return;
       }
@@ -572,7 +699,7 @@
         idx++;
       }
 
-      const totalDuration = 280;
+      const totalDuration = opts.power === 2 ? 320 : (opts.power === 0 ? 230 : 280);
       const startTime = performance.now();
 
       const step = (now) => {
@@ -592,7 +719,7 @@
           }
           if (!includePink) {
             this._cachedBlackCtx.drawImage(this.splatCtx.canvas, 0, 0);
-            this._cachedBlackSeed = seed;
+            this._cachedBlackKey = blackKey;
           }
           this.splatAnimRafId = null;
         }

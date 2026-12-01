@@ -200,16 +200,29 @@
   }
 
   function loadSignaturePrefsFromStorage(state) {
+    state.signatureMode = 'none';
+    state.signaturePos = 'right';
+    state.stampText = '';
+    state.stampStyle = 'shubun';
+    state.autoKnockoutWhite = false;
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const prefs = JSON.parse(raw);
-        if (prefs.signatureMode) state.signatureMode = prefs.signatureMode;
-        if (prefs.signaturePos) state.signaturePos = prefs.signaturePos;
+        if (prefs.signatureMode === 'stamp' || prefs.signatureMode === 'none') {
+          state.signatureMode = prefs.signatureMode;
+        } else if (prefs.signatureMode === 'image' && state.customSignImage) {
+          state.signatureMode = 'image';
+        }
+        if (prefs.signaturePos === 'left' || prefs.signaturePos === 'right') {
+          state.signaturePos = prefs.signaturePos;
+        }
         if (typeof prefs.stampText === 'string') {
           state.stampText = prefs.stampText;
         }
-        if (prefs.stampStyle) state.stampStyle = prefs.stampStyle;
+        if (prefs.stampStyle === 'hakubun' || prefs.stampStyle === 'shubun') {
+          state.stampStyle = prefs.stampStyle;
+        }
         if (typeof prefs.autoKnockoutWhite === 'boolean') {
           state.autoKnockoutWhite = prefs.autoKnockoutWhite;
         }

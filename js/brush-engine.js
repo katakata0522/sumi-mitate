@@ -344,12 +344,13 @@
     const haloCtx = dualBuf ? dualBuf.haloCtx : ctx;
     const coreCtx = dualBuf ? dualBuf.coreCtx : ctx;
     const isUsuzumi = tool === 'usuzumi';
+    const isShu = tool === 'shu';
     const haloColor = dualBuf
-      ? '#181820'
-      : (isUsuzumi ? 'rgba(24, 24, 32, 0.09)' : 'rgba(24, 24, 32, 0.22)');
+      ? (isShu ? '#9c1c0e' : '#181820')
+      : (isShu ? 'rgba(188, 36, 18, 0.22)' : (isUsuzumi ? 'rgba(24, 24, 32, 0.09)' : 'rgba(24, 24, 32, 0.22)'));
     const coreColor = dualBuf
-      ? '#0c0c10'
-      : (isUsuzumi ? 'rgba(16, 16, 22, 0.24)' : '#0c0c10');
+      ? (isShu ? '#c82e1a' : '#0c0c10')
+      : (isShu ? '#c82e1a' : (isUsuzumi ? 'rgba(16, 16, 22, 0.24)' : '#0c0c10'));
     const seamPad = dualBuf || !isUsuzumi ? 0.85 : 0.06;
 
     // 1. Stationary Contact ("起筆" / Single-Tap Blotch): organic splashed ink drop + spikes
@@ -720,7 +721,7 @@
     renderSegment(p1, p2, tool, width, targetCtx = this.drawCtx, pCtrl = null, nStart = null, nEnd = null) {
       const canDualBuffer =
         targetCtx === this.drawCtx &&
-        (tool === 'sumi' || tool === 'usuzumi') &&
+        (tool === 'sumi' || tool === 'usuzumi' || tool === 'shu') &&
         this.strokeHaloCtx &&
         typeof this.strokeHaloCtx.drawImage === 'function';
 
@@ -833,7 +834,7 @@
 
       const tool = stroke.tool || 'sumi';
       if (
-        (tool === 'sumi' || tool === 'usuzumi') &&
+        (tool === 'sumi' || tool === 'usuzumi' || tool === 'shu') &&
         this.strokeHaloCtx &&
         typeof targetCtx.drawImage === 'function'
       ) {
@@ -986,6 +987,9 @@
       if (seg.tool === 'gold') {
         grad.addColorStop(0, 'rgba(255, 242, 166, 0.92)');
         grad.addColorStop(1, 'rgba(212, 175, 55, 0)');
+      } else if (seg.tool === 'shu') {
+        grad.addColorStop(0, 'rgba(224, 54, 30, 0.88)');
+        grad.addColorStop(1, 'rgba(186, 36, 18, 0)');
       } else if (seg.tool === 'white') {
         grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
         grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
@@ -1016,7 +1020,9 @@
       // Bristle cone from tip (x,y) to ferrule (fx,fy)
       fxCtx.fillStyle = seg.tool === 'gold'
         ? 'rgba(216, 176, 56, 0.9)'
-        : (seg.tool === 'white' ? 'rgba(248, 245, 238, 0.92)' : 'rgba(18, 18, 24, 0.88)');
+        : (seg.tool === 'shu'
+          ? 'rgba(202, 46, 26, 0.92)'
+          : (seg.tool === 'white' ? 'rgba(248, 245, 238, 0.92)' : 'rgba(18, 18, 24, 0.88)'));
       fxCtx.beginPath();
       fxCtx.moveTo(x, y);
       fxCtx.lineTo(fx + nx * 4.5, fy + ny * 4.5);

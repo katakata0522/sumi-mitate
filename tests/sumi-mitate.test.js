@@ -350,18 +350,22 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
     'ArtworkExporter exposes buildCompareCanvasElement and shareCanvasForPhotoSave for mobile camera-roll saving'
   );
 
-  // Guard against colorful OS emoji regressions in UI HTML & JS
+  // Guard against colorful OS emoji regressions in UI HTML & ALL JS modules
   const colorfulEmojiRe = /[\u{1F300}-\u{1FAFF}\u{26A1}\u{2728}\u{23F0}\u{23EE}]/u;
-  const uiFiles = ['../index.html', '../js/app.js', '../js/exporter.js'];
+  const jsDir = path.join(__dirname, '../js');
+  const uiFiles = [
+    path.join(__dirname, '../index.html'),
+    ...fs.readdirSync(jsDir).filter((f) => f.endsWith('.js')).map((f) => path.join(jsDir, f))
+  ];
   let foundEmojiFile = null;
-  for (const rel of uiFiles) {
-    const src = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+  for (const fullPath of uiFiles) {
+    const src = fs.readFileSync(fullPath, 'utf8');
     if (colorfulEmojiRe.test(src)) {
-      foundEmojiFile = rel;
+      foundEmojiFile = path.basename(fullPath);
       break;
     }
   }
-  assert(foundEmojiFile === null, 'Zero colorful OS emojis remain across index.html, js/app.js, and js/exporter.js');
+  assert(foundEmojiFile === null, `Zero colorful OS emojis remain across index.html and all js/*.js files${foundEmojiFile ? ` (found in ${foundEmojiFile})` : ''}`);
 
   // Guard: White ink capacity is 3x (7800px) and stampZoneGuide is removed from canvas
   assert(config.MAX_WHITE_INK_DISTANCE === 7800, 'MAX_WHITE_INK_DISTANCE is expanded to 7800px (3x capacity)');
@@ -400,7 +404,6 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
     'Spline midpoints interpolate continuous brush widths and reserve capEnd exclusively for final endpoint'
   );
 
-  // Verify Sumi uses exact #0c0c10 core pigment (matching splat-engine) and Usuzumi renders filled ribbons without round-cap beading
   const recordedFillStyles = [];
   let strokeCallsOnUsuzumiBody = 0;
   const mockCtx = {
@@ -431,7 +434,6 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
 
   recordedFillStyles.length = 0;
   strokeCallsOnUsuzumiBody = 0;
-  // Moderate speed segment (dist < 13) on usuzumi should use pure edge-joined filled ribbons with 0 round-cap strokes
   const uP1 = { x: 200, y: 200, w: 13 };
   const uP2 = { x: 208, y: 204, w: 13 };
   brushMod.renderStrokeSegment(mockCtx, 'usuzumi', uP1, uP2, 13, null, null, null, null, null);
@@ -448,15 +450,9 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
     'Game-First UI includes separated paper stage bar, explanatory extra-tools popover, title mode cards, and inline white gauge'
   );
 
-  // 13. Security & Best-Practice Guardrails: Payload Bounds, Image URI Validation, Zero Unused CDN & Server Isolation
-  assert(
-    !indexHtml.includes('cdn.tailwindcss.com'),
-    'Unused Tailwind Play CDN script is removed from index.html'
-  );
-  assert(
-    config.decodeQuizPayload('v2.' + 'A'.repeat(100001)) === null,
-    'decodeQuizPayload rejects oversized payloads (> 100,000 chars)'
-  );
+  // 13. Security & Best-Practice Guardrails
+  assert(!indexHtml.includes('cdn.tailwindcss.com'), 'Unused Tailwind Play CDN script is removed from index.html');
+  assert(config.decodeQuizPayload('v2.' + 'A'.repeat(100001)) === null, 'decodeQuizPayload rejects oversized payloads (> 100,000 chars)');
   assert(
     config.isSafeImageDataUrl('data:image/jpeg;base64,/9j/4AAQSkZJRg==') === true &&
     config.isSafeImageDataUrl('data:image/png;base64,iVBORw0KGgo=') === true &&
@@ -464,6 +460,230 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
     config.isSafeImageDataUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=') === false &&
     config.isSafeImageDataUrl('data:text/html;base64,PHNjcmlwdD4=') === false,
     'isSafeImageDataUrl allows only raster image data URLs and rejects script/SVG/HTML schemes'
+  );
+
+  // 14. V7 Review Upgrades: 300s Challenge Mode, Daily Ink, Charge/Swipe Physics, Minimal-Stroke Mitate, Partial Quiz & Quota Recovery
+  assert(config.CHALLENGE_TIME_SEC === 300, 'CHALLENGE_TIME_SEC is updated to 300 seconds (5 minutes)');
+  assert(config.CHALLENGE_PASS_PENALTY_SEC === 30, 'CHALLENGE_PASS_PENALTY_SEC is 30 seconds for 5-minute mode');
+  assert(
+    config.formatTimerDisplay(300) === '5:00' &&
+    config.formatTimerDisplay(65) === '1:05' &&
+    config.formatTimerDisplay(9) === '0:09',
+    'formatTimerDisplay formats countdown cleanly in M:SS'
+  );
+
+  const d1 = config.getDailyInkInfo(new Date(2026, 4, 15));
+  const d2 = config.getDailyInkInfo(new Date(2026, 4, 15));
+  const d3 = config.getDailyInkInfo(new Date(2026, 4, 16));
+  assert(
+    d1.seed === d2.seed && d1.seed !== d3.seed && d1.seed >= 100000 && d1.seed <= 999999,
+    'getDailyInkInfo produces deterministic 6-digit daily seeds that change across calendar days'
+  );
+
+  // Verify Charge Power & Swipe Direction produce distinct splatters while ALWAYS honoring the sacred 3%-64% Y zone
+  const canvasCtrlMod = require('../js/canvas-controller.js');
+  assert(
+    canvasCtrlMod.computeChargePower(100) === 0 &&
+    canvasCtrlMod.computeChargePower(400) === 1 &&
+    canvasCtrlMod.computeChargePower(900) === 2,
+    'computeChargePower maps hold duration into 3 distinct power tiers (0, 1, 2)'
+  );
+  assert(
+    canvasCtrlMod.computeSwipeDirection(80, 5) === 1 &&
+    canvasCtrlMod.computeSwipeDirection(-80, 5) === 2 &&
+    canvasCtrlMod.computeSwipeDirection(5, -80) === 3 &&
+    canvasCtrlMod.computeSwipeDirection(5, 80) === 4,
+    'computeSwipeDirection accurately maps right/left/up/down swipe vectors'
+  );
+
+  const minYStrict = config.CANVAS_SIZE * 0.03 - 1e-4;
+  const maxYStrict = config.CANVAS_SIZE * 0.64 + 1e-4;
+  let allPhysicsWithinSacredZone = true;
+  const cmdsLight = splatModule.buildSplatterDrawCommands(333444, false, { power: 0, dir: 0 });
+  const cmdsFierce = splatModule.buildSplatterDrawCommands(333444, false, { power: 2, dir: 1 });
+  assert(cmdsFierce.length > cmdsLight.length, 'Higher charge power genuinely generates richer splatter physics');
+  for (const power of [0, 1, 2]) {
+    for (const dir of [0, 1, 2, 3, 4]) {
+      const cmds = splatModule.buildSplatterDrawCommands(555666, true, { power, dir });
+      const blobs = cmds.filter((c) => c.type === 'blob');
+      if (blobs.length === 0 || !blobs.every((b) => b.cy >= minYStrict && b.cy <= maxYStrict)) {
+        allPhysicsWithinSacredZone = false;
+      }
+    }
+  }
+  assert(allPhysicsWithinSacredZone, 'Sacred Spec: Every (power, dir) splatter physics combo stays strictly inside upper 3%–64% Y zone');
+
+  // Minimal-Stroke Mitate evaluation
+  const mkStroke = (tool = 'sumi') => ({ tool, size: 13, points: [{ x: 100, y: 100, w: 12 }, { x: 160, y: 140, w: 10 }] });
+  const eval2 = config.evaluateMitateStyle([mkStroke(), mkStroke()]);
+  const eval5 = config.evaluateMitateStyle([mkStroke(), mkStroke(), mkStroke(), mkStroke(), mkStroke()]);
+  const eval20 = config.evaluateMitateStyle(Array.from({ length: 20 }, () => mkStroke()));
+  assert(
+    eval2.tier === 'master' && eval5.tier === 'adept' && eval20.tier === 'crafted',
+    'evaluateMitateStyle assigns warm celebratory ranks across minimal-stroke and detailed art styles'
+  );
+
+  // Stroke-proportional timelapse duration
+  const durShort = config.computeTimelapseDurationMs(3, 18);
+  const durLong = config.computeTimelapseDurationMs(30, 320);
+  assert(durShort >= 950 && durShort <= 1600 && durLong > durShort && durLong <= 5400, 'computeTimelapseDurationMs scales naturally with stroke count');
+
+  // Partial keyword & synonym-inside-phrase quiz matching
+  const qClose = config.evaluateQuizGuess('ねこ', 'ラーメンを食べる黒猫');
+  const qAccept = config.evaluateQuizGuess('ラーメン', '湯気立つラーメン');
+  const qExact = config.evaluateQuizGuess('りゅう', '龍');
+  assert(
+    qClose.matched === false && qClose.kind === 'partial_close' &&
+    qAccept.matched === true && qAccept.kind === 'partial_accept' &&
+    qExact.matched === true,
+    'evaluateQuizGuess supports partial close feedback and high-coverage partial acceptance for free-form titles'
+  );
+
+  // Extended V2 payload roundtrip with splatOpts & quizAuthorHint
+  const extEncoded = config.encodeQuizPayload({
+    artworkTitle: '空を見上げる黒猫',
+    pinkSplashed: false,
+    rotation: 90,
+    signatureMode: 'stamp',
+    stampText: '雅',
+    stampStyle: 'shubun',
+    signaturePos: 'left',
+    splatOpts: { power: 2, dir: 3 },
+    quizAuthorHint: '身近な動物',
+    strokes: [mkStroke()]
+  });
+  const extDecoded = config.decodeQuizPayload(extEncoded);
+  assert(
+    extDecoded &&
+    extDecoded.splatOpts.power === 2 &&
+    extDecoded.splatOpts.dir === 3 &&
+    extDecoded.quizAuthorHint === '身近な動物' &&
+    !extEncoded.includes('身近な動物'),
+    'Extended V2 payload roundtrips splatOpts and obfuscated quizAuthorHint cleanly'
+  );
+
+  // Gallery QuotaExceeded recovery
+  let failOnce = true;
+  const quotaMap = new Map();
+  const quotaStore = {
+    getItem: (k) => (quotaMap.has(k) ? quotaMap.get(k) : null),
+    setItem: (k, v) => {
+      if (failOnce) {
+        failOnce = false;
+        const e = new Error('QuotaExceededError');
+        e.name = 'QuotaExceededError';
+        throw e;
+      }
+      quotaMap.set(k, String(v));
+    }
+  };
+  const qRes = config.saveArtworkToGalleryWithStatus({ seed: 111222, artworkTitle: '龍', strokes: [mkStroke()] }, 'data:image/jpeg;base64,AAA=', quotaStore);
+  assert(qRes.saved === true && qRes.trimmed === true && qRes.quotaError === false, 'saveArtworkToGalleryWithStatus recovers gracefully from QuotaExceededError');
+
+  // Sample artworks validation
+  const samplesMod = require('../js/samples.js');
+  assert(
+    Array.isArray(samplesMod.SAMPLE_ARTWORKS) &&
+    samplesMod.SAMPLE_ARTWORKS.length >= 3 &&
+    samplesMod.SAMPLE_ARTWORKS.every((s) => Array.isArray(s.strokes) && s.strokes.length >= 3) &&
+    Array.isArray(samplesMod.MITATE_INSPIRATION_TIPS) &&
+    samplesMod.MITATE_INSPIRATION_TIPS.length >= 5,
+    'Curated SAMPLE_ARTWORKS and MITATE_INSPIRATION_TIPS are valid'
+  );
+
+  // 15. V8 Exhibition Poster Title & Atelier Game Screen Refinements
+  const mediumCaption = config.formatShowcaseMediumLabel({
+    seed: 123456,
+    pinkSplashed: true,
+    strokes: [mkStroke('sumi'), mkStroke('shu'), mkStroke('gold')]
+  });
+  assert(
+    mediumCaption.includes('墨番号 #123456') &&
+    mediumCaption.includes('墨') &&
+    mediumCaption.includes('朱墨') &&
+    mediumCaption.includes('金泥') &&
+    mediumCaption.includes('紅しぶき') &&
+    mediumCaption.includes('和紙') &&
+    !mediumCaption.includes('画'),
+    'formatShowcaseMediumLabel builds a museum wall caption including 朱墨 without grading stroke count'
+  );
+
+  // Vermilion brush ('shu') V2 quiz payload roundtrip & pigment rendering
+  const shuEncoded = config.encodeQuizPayload({
+    artworkTitle: '椿',
+    pinkSplashed: false,
+    rotation: 0,
+    signatureMode: 'none',
+    strokes: [mkStroke('shu')]
+  });
+  const shuDecoded = config.decodeQuizPayload(shuEncoded);
+  assert(
+    shuDecoded && shuDecoded.strokes.length === 1 && shuDecoded.strokes[0].tool === 'shu',
+    'V2 quiz payload accurately encodes and decodes vermilion brush (tool: shu)'
+  );
+
+  recordedFillStyles.length = 0;
+  brushMod.renderStrokeSegment(mockCtx, 'shu', uP1, uP2, 13, null, null, null, null, null);
+  assert(
+    recordedFillStyles.includes('#c82e1a') && recordedFillStyles.includes('rgba(188, 36, 18, 0.22)'),
+    'Shu brush renders traditional cinnabar vermilion core (#c82e1a) and wet bleed halo'
+  );
+
+  assert(
+    indexHtml.includes('id="titleBrandLockup"') &&
+    indexHtml.includes('id="titleVoicePhrase"') &&
+    indexHtml.includes('id="titleEditorialPanel"') &&
+    indexHtml.includes('id="toolShuBtn"') &&
+    indexHtml.includes('id="backToTitleBtn"') &&
+    indexHtml.indexOf('id="slamBtn"') < indexHtml.indexOf('id="idleModePicker"') &&
+    !indexHtml.includes('title-seal-emblem') &&
+    !indexHtml.includes('openSamplesTitleBtn') &&
+    !indexHtml.includes('id="whiteCylinderHud"') &&
+    !indexHtml.includes('idle-keyart-img') &&
+    !indexHtml.includes('id="strokeCountLabel"') &&
+    !indexHtml.includes('最小の線で足す') &&
+    !indexHtml.includes('4〜5画'),
+    'Game-first Title & Atelier UI includes unified top-left brand lockup, CTA above 3-mode selector, shu brush, return-to-title button, and removes redundant title clutter'
+  );
+
+  // 16. V9 Audit: Zero dead DOM IDs, zero dead CSS blocks, signature pref isolation, synced cache-busting versions
+  const appSrc = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8');
+  const referencedIds = [...appSrc.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)].map((m) => m[1]);
+  const missingDomIds = referencedIds.filter((id) => !indexHtml.includes(`id="${id}"`));
+  assert(
+    referencedIds.length > 50 && missingDomIds.length === 0,
+    `All DOM IDs queried in js/app.js exist in index.html${missingDomIds.length ? ` (missing: ${missingDomIds.join(', ')})` : ''}`
+  );
+
+  const cssSrc = fs.readFileSync(path.join(__dirname, '../css/styles.css'), 'utf8');
+  assert(
+    !cssSrc.includes('.white-cylinder-hud') && !cssSrc.includes('.stroke-count-readout'),
+    'Dead CSS rules (.white-cylinder-hud, .stroke-count-readout) are removed from css/styles.css'
+  );
+
+  const sigMod = require('../js/signature-engine.js');
+  const mockSigState = {
+    signatureMode: 'stamp',
+    signaturePos: 'left',
+    stampText: '作例',
+    stampStyle: 'hakubun',
+    autoKnockoutWhite: true,
+    customSignImage: null
+  };
+  sigMod.loadSignaturePrefsFromStorage(mockSigState);
+  assert(
+    mockSigState.signatureMode === 'none' &&
+    mockSigState.signaturePos === 'right' &&
+    mockSigState.stampText === '' &&
+    mockSigState.stampStyle === 'shubun' &&
+    mockSigState.autoKnockoutWhite === false,
+    'loadSignaturePrefsFromStorage resets sample/quiz stamp overrides cleanly when no saved user prefs exist'
+  );
+
+  const versionMatches = [...indexHtml.matchAll(/(?:styles\.css|js\/[a-z-]+\.js)\?v=([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+  assert(
+    versionMatches.length === 11 && new Set(versionMatches).size === 1,
+    `All 11 CSS/JS asset URLs in index.html share a single synced cache-busting version (${[...new Set(versionMatches)].join(', ')})`
   );
 }
 
@@ -495,7 +715,14 @@ async function runServerChecks() {
     const css = await request('/css/styles.css');
     const js = await request('/js/app.js');
     const health = await request('/health');
+    const wallBg = await request('/src/assets/images/atelier_surface_bg_1796122412275.jpg');
     assert(css.status === 200 && js.status === 200 && health.status === 200, 'Server serves /css/styles.css, /js/app.js, and /health with HTTP 200');
+    assert(
+      String(css.headers['cache-control'] || '').includes('no-cache') &&
+      String(js.headers['cache-control'] || '').includes('no-cache'),
+      'Server sets Cache-Control: no-cache on /css and /js so browser never serves stale CSS/JS against fresh HTML'
+    );
+    assert(wallBg.status === 200, 'Server serves gallery backdrop asset with HTTP 200');
 
     const leakedServer = await request('/server.js');
     const leakedPkg = await request('/package.json');

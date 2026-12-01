@@ -19,14 +19,24 @@ function createApp() {
     next();
   });
 
-  const staticOptions = {
+  const codeStaticOptions = {
+    dotfiles: 'ignore',
+    etag: true,
+    maxAge: 0,
+    setHeaders: (res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  };
+
+  const assetStaticOptions = {
     dotfiles: 'ignore',
     etag: true,
     maxAge: '1h'
   };
 
-  app.use('/css', express.static(path.join(ROOT_DIR, 'css'), staticOptions));
-  app.use('/js', express.static(path.join(ROOT_DIR, 'js'), staticOptions));
+  app.use('/css', express.static(path.join(ROOT_DIR, 'css'), codeStaticOptions));
+  app.use('/js', express.static(path.join(ROOT_DIR, 'js'), codeStaticOptions));
+  app.use('/src/assets/images', express.static(path.join(ROOT_DIR, 'src', 'assets', 'images'), assetStaticOptions));
 
   app.get(['/', '/index.html'], (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');

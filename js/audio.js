@@ -2,17 +2,19 @@
  * 墨見立 SUMI-MITATE — Web Audio API Synthesis Engine
  * Synthesizes:
  *  - Organic Sumi brush-on-washi friction (起筆・運筆・払い) using Pink Noise + velocity-tracked filters
- *  - Slam impact, gold shimmer, vermilion seal stamp
- *  - Beethoven's "Pathétique" BGM with Web Audio lookahead clock scheduling
+ *  - Power-scaled slam impact, gold shimmer, vermilion seal stamp
+ *  - Warm Concert-Hall Grand Piano synthesis for Beethoven's "Pathétique" BGM (filtered harmonics + hall reverb)
  */
 (function (exports) {
   'use strict';
 
   const SHIMMER_FREQS = [1318.5, 1568.0, 2093.0, 2637.0, 3136.0];
   const PIANO_HARMONICS = [
-    { mult: 1, amp: 1.0, type: 'triangle' },
-    { mult: 2, amp: 0.42, type: 'sine' },
-    { mult: 3, amp: 0.16, type: 'sine' }
+    { mult: 1, detune: -1.8, amp: 0.72, type: 'triangle' },
+    { mult: 1, detune: 1.8, amp: 0.68, type: 'sine' },
+    { mult: 2, detune: 0.5, amp: 0.34, type: 'sine' },
+    { mult: 3, detune: -0.6, amp: 0.14, type: 'sine' },
+    { mult: 4, detune: 1.0, amp: 0.05, type: 'sine' }
   ];
   const PATHETIQUE_SEQUENCE = [
     // Phrase 1: Grave -> Allegro molto e con brio (C minor dramatic rising motif)
@@ -48,6 +50,7 @@
     constructor(options = {}) {
       this.audioCtx = null;
       this.masterBus = null;
+      this.pianoBus = null;
       this.speakerGain = null;
       this.recordDest = null;
       this.cachedSlamNoiseBuffer = null;
@@ -57,7 +60,6 @@
       this.bgmStep = 0;
       this.getState = options.getState || (() => ({ soundEnabled: true, phase: 'idle' }));
 
-      // Active brush friction nodes
       this.brushSource = null;
       this.brushBandpass = null;
       this.brushLowpass = null;
@@ -82,6 +84,7 @@
             this.recordDest = this.audioCtx.createMediaStreamDestination();
             this.masterBus.connect(this.recordDest);
           }
+          this.initWarmPianoBus(this.audioCtx);
         }
       }
       if (this.audioCtx) {
@@ -93,6 +96,65 @@
         }
       }
       return this.audioCtx;
+    }
+
+    /**
+     * Builds a zero-asset concert-hall ambience bus for the Pathétique piano
+     * (warm cabinet lowpass + dual damped delay reflections) so it sounds resonant
+     * rather than dry chiptune oscillators.
+     */
+    initWarmPianoBus(ctx) {
+      try {
+        const input = ctx.createGain();
+        const dry = ctx.createGain();
+        dry.gain.value = 0.78;
+
+        const bodyFilter = ctx.createBiquadFilter();
+        bodyFilter.type = 'lowpass';
+        bodyFilter.frequency.value = 2350;
+        bodyFilter.Q.value = 0.65;
+
+        const delayL = ctx.createDelay(0.5);
+        delayL.delayTime.value = 0.067;
+        const delayR = ctx.createDelay(0.5);
+        delayR.delayTime.value = 0.113;
+
+        const dampL = ctx.createBiquadFilter();
+        dampL.type = 'lowpass';
+        dampL.frequency.value = 1400;
+        const dampR = ctx.createBiquadFilter();
+        dampR.type = 'lowpass';
+        dampR.frequency.value = 1150;
+
+        const fbL = ctx.createGain();
+        fbL.gain.value = 0.28;
+        const fbR = ctx.createGain();
+        fbR.gain.value = 0.24;
+
+        const wet = ctx.createGain();
+        wet.gain.value = 0.34;
+
+        input.connect(bodyFilter);
+        bodyFilter.connect(dry);
+        dry.connect(this.masterBus);
+
+        bodyFilter.connect(delayL);
+        delayL.connect(dampL);
+        dampL.connect(wet);
+        dampL.connect(fbL);
+        fbL.connect(delayR);
+
+        bodyFilter.connect(delayR);
+        delayR.connect(dampR);
+        dampR.connect(wet);
+        dampR.connect(fbR);
+        fbR.connect(delayL);
+
+        wet.connect(this.masterBus);
+        this.pianoBus = input;
+      } catch (_) {
+        this.pianoBus = this.masterBus;
+      }
     }
 
     getOutputNode(ctx) {
@@ -125,9 +187,6 @@
       return noiseBuffer;
     }
 
-    /**
-     * Generates a 2-second 1/f Pink Noise buffer (Paul Kellet filter) for natural Washi fiber texture.
-     */
     getPinkNoiseBuffer(ctx) {
       if (this.cachedPinkNoiseBuffer && this.cachedPinkNoiseBuffer.sampleRate === ctx.sampleRate) {
         return this.cachedPinkNoiseBuffer;
@@ -152,9 +211,6 @@
       return buffer;
     }
 
-    /**
-     * Starts the calligraphy brush-on-washi sound (起筆: soft bristle contact + continuous fiber loop).
-     */
     startBrushStroke(tool = 'sumi', brushSize = 13) {
       const ctx = this.ensureAudioContext();
       if (!ctx) return;
@@ -163,7 +219,6 @@
       const out = this.getOutputNode(ctx);
       const now = ctx.currentTime;
 
-      // 1. Subtle soft bristle touch ("起筆" micro-thud)
       const touchOsc = ctx.createOscillator();
       const touchGain = ctx.createGain();
       touchOsc.type = 'sine';
@@ -183,7 +238,6 @@
       touchOsc.start(now);
       touchOsc.stop(now + 0.055);
 
-      // 2. Continuous looped pink noise for Washi fiber friction ("送筆")
       const source = ctx.createBufferSource();
       source.buffer = this.getPinkNoiseBuffer(ctx);
       source.loop = true;
@@ -215,9 +269,6 @@
       this.scheduleBrushIdleFade();
     }
 
-    /**
-     * Modulates brush friction pitch and volume in real time based on stroke velocity and brush size.
-     */
     updateBrushStroke(speed, brushSize = 13, tool = 'sumi') {
       if (!this.brushGain || !this.brushBandpass || !this.audioCtx) return;
       const st = this.getState();
@@ -229,7 +280,6 @@
       const now = this.audioCtx.currentTime;
       const clampedSpeed = Math.min(80, Math.max(0, speed));
 
-      // Faster movement = higher pitch ("シュッ"), thicker brush = deeper resonance ("ザー")
       const sizeOffset = Math.max(0, (26 - brushSize) * 14);
       const targetFreq = tool === 'eraser'
         ? 300 + clampedSpeed * 6.5
@@ -241,7 +291,6 @@
       this.brushBandpass.frequency.setTargetAtTime(targetFreq, now, 0.02);
       this.brushGain.gain.setTargetAtTime(targetGain, now, 0.018);
 
-      // Subtle gold dust sparkle when drawing with Gold brush
       if (tool === 'gold' && clampedSpeed > 8 && now - this.lastGoldSparkleTime > 0.09) {
         this.lastGoldSparkleTime = now;
         const out = this.getOutputNode(this.audioCtx);
@@ -275,9 +324,6 @@
       }, 55);
     }
 
-    /**
-     * Ends the brush stroke with an optional flick swish ("払い") when released at high speed.
-     */
     endBrushStroke(lastSpeed = 0) {
       if (this.brushIdleTimer) {
         clearTimeout(this.brushIdleTimer);
@@ -316,10 +362,6 @@
       }, 110);
     }
 
-    /**
-     * Synthesizes a short, expressive calligraphy swish pulse during timelapse replay
-     * so visual strokes and audio ASMR stay in sync (also captured in video export).
-     */
     playTimelapseBrushPulse(tool = 'sumi', brushSize = 13, speed = 18) {
       const ctx = this.ensureAudioContext();
       if (!ctx) return;
@@ -345,7 +387,7 @@
       gain.gain.linearRampToValueAtTime(peakGain, now + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
 
-      const offset = (Math.random() * 1.4);
+      const offset = Math.random() * 1.4;
       src.connect(bp);
       bp.connect(gain);
       gain.connect(out);
@@ -378,9 +420,6 @@
       }
     }
 
-    /**
-     * Builds a rising ink-charge tension hum while holding down "バーンってやる".
-     */
     startChargeSound() {
       this.stopChargeSound();
       const ctx = this.ensureAudioContext();
@@ -394,11 +433,11 @@
 
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(52, now);
-      osc.frequency.exponentialRampToValueAtTime(118, now + 1.4);
+      osc.frequency.exponentialRampToValueAtTime(124, now + 1.3);
 
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(160, now);
-      filter.frequency.exponentialRampToValueAtTime(420, now + 1.4);
+      filter.frequency.exponentialRampToValueAtTime(460, now + 1.3);
 
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(0.095, now + 0.35);
@@ -437,21 +476,24 @@
       } catch (_) {}
     }
 
-    playSlamSound(isPink = false) {
+    /**
+     * Synthesizes slam impact scaled authentically by physical charge power (0=繊細, 1=標準, 2=豪快).
+     */
+    playSlamSound(isPink = false, power = 1) {
       this.stopChargeSound();
       const ctx = this.ensureAudioContext();
       if (!ctx) return;
       const out = this.getOutputNode(ctx);
       const now = ctx.currentTime;
+      const pMult = power === 2 ? 1.24 : (power === 0 ? 0.78 : 1.0);
 
-      // Deep resonant taiko/suzuri sub-impact
       const subOsc = ctx.createOscillator();
       const subGain = ctx.createGain();
       subOsc.type = 'sine';
-      subOsc.frequency.setValueAtTime(isPink ? 128 : 96, now);
-      subOsc.frequency.exponentialRampToValueAtTime(26, now + 0.44);
-      subGain.gain.setValueAtTime(0.52, now);
-      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+      subOsc.frequency.setValueAtTime(isPink ? 128 : (power === 2 ? 88 : 98), now);
+      subOsc.frequency.exponentialRampToValueAtTime(power === 2 ? 22 : 28, now + 0.44 * pMult);
+      subGain.gain.setValueAtTime(Math.min(0.66, 0.50 * pMult), now);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46 * pMult);
       subOsc.connect(subGain);
       subGain.connect(out);
       subOsc.onended = () => {
@@ -459,15 +501,15 @@
         subGain.disconnect();
       };
       subOsc.start(now);
-      subOsc.stop(now + 0.47);
+      subOsc.stop(now + 0.48 * pMult);
 
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(isPink ? 210 : 155, now);
+      osc.frequency.setValueAtTime(isPink ? 210 : (power === 2 ? 142 : 162), now);
       osc.frequency.exponentialRampToValueAtTime(isPink ? 42 : 24, now + 0.36);
 
-      gain.gain.setValueAtTime(0.6, now);
+      gain.gain.setValueAtTime(Math.min(0.68, 0.56 * pMult), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
 
       osc.connect(gain);
@@ -484,12 +526,12 @@
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(isPink ? 2100 : 1650, now);
-      filter.frequency.exponentialRampToValueAtTime(720, now + 0.24);
-      filter.Q.setValueAtTime(1.2, now);
+      filter.frequency.setValueAtTime(isPink ? 2100 : (power === 2 ? 1900 : 1600), now);
+      filter.frequency.exponentialRampToValueAtTime(680, now + 0.24);
+      filter.Q.setValueAtTime(1.15, now);
 
       const noiseGain = ctx.createGain();
-      noiseGain.gain.setValueAtTime(0.5, now);
+      noiseGain.gain.setValueAtTime(Math.min(0.62, 0.48 * pMult), now);
       noiseGain.gain.exponentialRampToValueAtTime(0.008, now + 0.25);
 
       whiteNoise.connect(filter);
@@ -516,7 +558,7 @@
         const t = now + idx * 0.045;
         osc.frequency.setValueAtTime(f, t);
         gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.045, t + 0.015);
+        gain.gain.linearRampToValueAtTime(0.042, t + 0.015);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
         osc.connect(gain);
         gain.connect(out);
@@ -551,40 +593,62 @@
       osc.stop(now + 0.2);
     }
 
+    /**
+     * Warm acoustic-inspired piano voice with per-note hammer brightness filter envelope
+     * routed through the concert-hall delay/damp bus.
+     */
     triggerPianoVoice(ctx, freq, startTime, duration, volume) {
-      const out = this.getOutputNode(ctx);
+      const targetOut = this.pianoBus || this.getOutputNode(ctx);
+      const noteFilter = ctx.createBiquadFilter();
+      noteFilter.type = 'lowpass';
+      const brightPeak = Math.min(4800, freq * 6.5);
+      const warmTail = Math.max(520, freq * 2.1);
+      noteFilter.frequency.setValueAtTime(brightPeak, startTime);
+      noteFilter.frequency.exponentialRampToValueAtTime(warmTail, startTime + Math.min(0.28, duration * 0.7));
+
+      const noteEnv = ctx.createGain();
+      noteEnv.gain.setValueAtTime(0.0001, startTime);
+      noteEnv.gain.linearRampToValueAtTime(volume, startTime + 0.009);
+      noteEnv.gain.exponentialRampToValueAtTime(Math.max(0.0008, volume * 0.36), startTime + Math.min(0.14, duration * 0.38));
+      noteEnv.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+      noteFilter.connect(noteEnv);
+      noteEnv.connect(targetOut);
+
       for (const h of PIANO_HARMONICS) {
         const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+        const hGain = ctx.createGain();
         osc.type = h.type;
         osc.frequency.setValueAtTime(freq * h.mult, startTime);
+        if (h.detune) {
+          osc.detune.setValueAtTime(h.detune, startTime);
+        }
+        hGain.gain.setValueAtTime(h.amp * 0.55, startTime);
 
-        const peak = volume * h.amp;
-        gain.gain.setValueAtTime(0.0001, startTime);
-        gain.gain.linearRampToValueAtTime(peak, startTime + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
-
-        osc.connect(gain);
-        gain.connect(out);
+        osc.connect(hGain);
+        hGain.connect(noteFilter);
         osc.onended = () => {
           osc.disconnect();
-          gain.disconnect();
+          hGain.disconnect();
         };
         osc.start(startTime);
-        osc.stop(startTime + duration + 0.02);
+        osc.stop(startTime + duration + 0.03);
       }
+
+      setTimeout(() => {
+        try {
+          noteFilter.disconnect();
+          noteEnv.disconnect();
+        } catch (_) {}
+      }, Math.ceil((duration + 0.25) * 1000));
     }
 
-    /**
-     * Uses Web Audio API hardware clock lookahead scheduling (0.18s window)
-     * so BGM tempo never jitters during heavy Canvas rendering.
-     */
     startPathetiqueBgm() {
       this.stopPathetiqueBgm();
       const ctx = this.ensureAudioContext();
       if (!ctx) return;
 
-      const stepDurationSec = 0.14;
+      const stepDurationSec = 0.145;
       const lookaheadWindowSec = 0.18;
       this.bgmStep = 0;
       this.nextNoteTime = ctx.currentTime + 0.02;
@@ -601,8 +665,8 @@
           const isPhraseHead = stepInCycle % 8 === 0;
           const isAccent = stepInCycle % 4 === 0;
           const crescendoBoost = stepInCycle >= 16 ? 1.15 : (stepInCycle >= 8 ? 1.06 : 1.0);
-          const dur = isPhraseHead ? 0.44 : (isAccent ? 0.34 : 0.22);
-          const vol = (isPhraseHead ? 0.062 : (isAccent ? 0.048 : 0.034)) * crescendoBoost;
+          const dur = isPhraseHead ? 0.52 : (isAccent ? 0.38 : 0.26);
+          const vol = (isPhraseHead ? 0.068 : (isAccent ? 0.052 : 0.036)) * crescendoBoost;
 
           for (const freq of chord) {
             this.triggerPianoVoice(ctx, freq, this.nextNoteTime, dur, vol);

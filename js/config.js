@@ -1,14 +1,16 @@
 /**
- * 墨見立 SUMI-MITATE — Core Constants, Seeded PRNG, Coordinate Math & Quiz Codec
+ * 墨見立 SUMI-MITATE — Core Constants, Seeded PRNG, Daily Seed, Mitate Evaluator,
+ * Coordinate Math & Compact V2 Quiz Codec.
  * Works in both Browser (window.SumiMitate) and Node.js (CommonJS) environments.
  */
 (function (exports) {
   'use strict';
 
   const CANVAS_SIZE = 900;
-  // 修正液の総容量（旧2600pxの3倍へ拡張。中筆でキャンバス約8本分、極細なら瞳や毛筋のハイライトをたっぷり描き込み可能）
+  // 修正液の総容量（中筆でキャンバス約8本分、極細なら瞳や毛筋のハイライトをたっぷり描き込み可能）
   const MAX_WHITE_INK_DISTANCE = 7800;
-  const CHALLENGE_TIME_SEC = 60;
+  const CHALLENGE_TIME_SEC = 300; // 5分（300秒）
+  const CHALLENGE_PASS_PENALTY_SEC = 30;
   const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
   // O(1) lookup table for Base64-URL decoding
@@ -54,169 +56,57 @@
   ];
 
   const ENGLISH_DICT = {
-    // 神獣・幻想
-    '龍': 'Dragon',
-    '竜': 'Dragon',
-    '鳳凰': 'Phoenix',
-    'ペガサス': 'Pegasus',
-    '九尾の狐': 'Nine-Tailed Fox',
-    '麒麟': 'Qilin',
-    'ユニコーン': 'Unicorn',
-    'グリフォン': 'Griffin',
-    'ケルベロス': 'Cerberus',
-    '死神': 'Grim Reaper',
-    '魔王': 'Dark Lord',
-    '風神': 'Wind God',
-    '雷神': 'Thunder God',
-    '不死鳥': 'Phoenix',
-    'クラーケン': 'Kraken',
-    'リヴァイアサン': 'Leviathan',
-    '天狗': 'Tengu',
-    '河童': 'Kappa',
-    '鬼': 'Oni Demon',
-    '龍神': 'Dragon God',
-    '仙人': 'Hermit Sage',
-    // 動物・生物
-    '梟': 'Owl',
-    '鷲': 'Eagle',
-    '鷹': 'Hawk',
-    '豹': 'Leopard',
-    '黒豹': 'Black Panther',
-    '虎': 'Tiger',
-    'チワワ': 'Chihuahua',
-    'ゴリラ': 'Gorilla',
-    'カブトムシ': 'Beetle',
-    'ティラノサウルス': 'T-Rex',
-    '恐竜': 'Dinosaur',
-    '招き猫': 'Lucky Cat',
-    '猫': 'Cat',
-    'ねこ': 'Cat',
-    '黒猫': 'Black Cat',
-    '犬': 'Dog',
-    'いぬ': 'Dog',
-    '柴犬': 'Shiba Inu',
-    'タコ': 'Octopus',
-    '狼': 'Wolf',
-    'ライオン': 'Lion',
-    'パンダ': 'Panda',
-    'クワガタ': 'Stag Beetle',
-    'サメ': 'Shark',
-    'カメレオン': 'Chameleon',
-    'フラミンゴ': 'Flamingo',
-    'ペンギン': 'Penguin',
-    'ハリネズミ': 'Hedgehog',
-    'カンガルー': 'Kangaroo',
-    'マンモス': 'Mammoth',
-    'プテラノドン': 'Pteranodon',
-    'トリケラトプス': 'Triceratops',
-    'ダイオウイカ': 'Giant Squid',
-    'カマキリ': 'Praying Mantis',
-    '蝶': 'Butterfly',
-    '蜘蛛': 'Spider',
-    'サソリ': 'Scorpion',
-    'コブラ': 'Cobra',
-    '蛇': 'Snake',
-    'ワニ': 'Crocodile',
-    'カバ': 'Hippo',
-    'サイ': 'Rhino',
-    'キリン': 'Giraffe',
-    'ゾウ': 'Elephant',
-    '白鳥': 'Swan',
-    '孔雀': 'Peacock',
-    'カラス': 'Crow',
-    '鶴': 'Crane',
-    '亀': 'Turtle',
-    '金魚': 'Goldfish',
-    '鯉': 'Koi Carp',
-    '伊勢海老': 'Spiny Lobster',
-    'ヤドカリ': 'Hermit Crab',
-    'クラゲ': 'Jellyfish',
-    'タツノオトシゴ': 'Seahorse',
-    'ウサギ': 'Rabbit',
-    'リス': 'Squirrel',
-    'キツネ': 'Fox',
-    'タヌキ': 'Tanuki',
-    'イノシシ': 'Wild Boar',
-    'シカ': 'Deer',
-    'ヒツジ': 'Sheep',
-    'ヤギ': 'Goat',
-    'アルパカ': 'Alpaca',
-    'ナマケモノ': 'Sloth',
-    'コアラ': 'Koala',
-    'ラッコ': 'Sea Otter',
-    'アザラシ': 'Seal',
-    'シャチ': 'Orca',
-    'クジラ': 'Whale',
-    'イルカ': 'Dolphin',
-    'マンボウ': 'Ocean Sunfish',
-    'アンコウ': 'Anglerfish',
-    'ハシビロコウ': 'Shoebill',
-    'エリマキトカゲ': 'Frilled Lizard',
-    'ウーパールーパー': 'Axolotl',
-    'モモンガ': 'Flying Squirrel',
-    'カピバラ': 'Capybara',
-    '馬': 'Horse',
-    '熊': 'Bear',
-    '蛙': 'Frog',
-    'カエル': 'Frog',
-    // 人物・キャラクター
-    '侍': 'Samurai',
-    '忍者': 'Ninja',
-    '将軍': 'Shogun',
-    '力士': 'Sumo Wrestler',
-    '歌舞伎役者': 'Kabuki Actor',
-    '魔法使い': 'Wizard',
-    '海賊': 'Pirate',
-    '騎士': 'Knight',
-    '宇宙飛行士': 'Astronaut',
-    '探偵': 'Detective',
-    '怪盗': 'Phantom Thief',
-    'リーゼントの先輩': 'Pompadour Delinquent',
-    'マッチョ': 'Bodybuilder',
-    'バレリーナ': 'Ballerina',
-    '指揮者': 'Maestro',
-    'ロックギタリスト': 'Rock Guitarist',
-    'スケーター': 'Skater',
-    'ボクサー': 'Boxer',
-    '魔女': 'Witch',
-    'サンタクロース': 'Santa Claus',
-    '宇宙人': 'Alien',
-    '幽霊': 'Ghost',
-    // 日常・モノ・風景
-    'エビフライ': 'Fried Shrimp',
-    '盆栽': 'Bonsai Tree',
-    '富士山': 'Mount Fuji',
-    'モアイ像': 'Moai Statue',
-    '自由の女神': 'Statue of Liberty',
-    '東京タワー': 'Tokyo Tower',
-    '蒸気機関車': 'Steam Locomotive',
-    '帆船': 'Sailing Ship',
-    '戦闘機': 'Fighter Jet',
-    'UFO': 'UFO',
-    'ロボット': 'Giant Robot',
-    '宝箱': 'Treasure Chest',
-    '王冠': 'Royal Crown',
-    '日本刀': 'Katana',
-    'バイオリン': 'Violin',
-    'グランドピアノ': 'Grand Piano',
-    'ソフトクリーム': 'Soft Serve Ice Cream',
-    'クロワッサン': 'Croissant',
-    'たこ焼き': 'Takoyaki',
-    'ラーメン': 'Bowl of Ramen',
-    '焚き火': 'Campfire',
-    '竜巻': 'Tornado',
-    '稲妻': 'Lightning Bolt',
-    '流れ星': 'Shooting Star',
-    '打ち上げ花火': 'Fireworks',
-    '砂時計': 'Hourglass',
-    'ランタン': 'Lantern',
-    '蓄音機': 'Gramophone',
-    '埴輪': 'Haniwa Clay Figure',
-    '土偶': 'Dogu Figurine'
+    '龍': 'Dragon', '竜': 'Dragon', '鳳凰': 'Phoenix', 'ペガサス': 'Pegasus',
+    '九尾の狐': 'Nine-Tailed Fox', '麒麟': 'Qilin', 'ユニコーン': 'Unicorn',
+    'グリフォン': 'Griffin', 'ケルベロス': 'Cerberus', '死神': 'Grim Reaper',
+    '魔王': 'Dark Lord', '風神': 'Wind God', '雷神': 'Thunder God',
+    '不死鳥': 'Phoenix', 'クラーケン': 'Kraken', 'リヴァイアサン': 'Leviathan',
+    '天狗': 'Tengu', '河童': 'Kappa', '鬼': 'Oni Demon', '龍神': 'Dragon God',
+    '仙人': 'Hermit Sage', '梟': 'Owl', '鷲': 'Eagle', '鷹': 'Hawk',
+    '豹': 'Leopard', '黒豹': 'Black Panther', '虎': 'Tiger', 'チワワ': 'Chihuahua',
+    'ゴリラ': 'Gorilla', 'カブトムシ': 'Beetle', 'ティラノサウルス': 'T-Rex',
+    '恐竜': 'Dinosaur', '招き猫': 'Lucky Cat', '猫': 'Cat', 'ねこ': 'Cat',
+    '黒猫': 'Black Cat', '犬': 'Dog', 'いぬ': 'Dog', '柴犬': 'Shiba Inu',
+    'タコ': 'Octopus', '狼': 'Wolf', 'ライオン': 'Lion', 'パンダ': 'Panda',
+    'クワガタ': 'Stag Beetle', 'サメ': 'Shark', 'カメレオン': 'Chameleon',
+    'フラミンゴ': 'Flamingo', 'ペンギン': 'Penguin', 'ハリネズミ': 'Hedgehog',
+    'カンガルー': 'Kangaroo', 'マンモス': 'Mammoth', 'プテラノドン': 'Pteranodon',
+    'トリケラトプス': 'Triceratops', 'ダイオウイカ': 'Giant Squid', 'カマキリ': 'Praying Mantis',
+    '蝶': 'Butterfly', '蜘蛛': 'Spider', 'サソリ': 'Scorpion', 'コブラ': 'Cobra',
+    '蛇': 'Snake', 'ワニ': 'Crocodile', 'カバ': 'Hippo', 'サイ': 'Rhino',
+    'キリン': 'Giraffe', 'ゾウ': 'Elephant', '白鳥': 'Swan', '孔雀': 'Peacock',
+    'カラス': 'Crow', '鶴': 'Crane', '亀': 'Turtle', '金魚': 'Goldfish',
+    '鯉': 'Koi Carp', '伊勢海老': 'Spiny Lobster', 'ヤドカリ': 'Hermit Crab',
+    'クラゲ': 'Jellyfish', 'タツノオトシゴ': 'Seahorse', 'ウサギ': 'Rabbit',
+    'リス': 'Squirrel', 'キツネ': 'Fox', 'タヌキ': 'Tanuki', 'イノシシ': 'Wild Boar',
+    'シカ': 'Deer', 'ヒツジ': 'Sheep', 'ヤギ': 'Goat', 'アルパカ': 'Alpaca',
+    'ナマケモノ': 'Sloth', 'コアラ': 'Koala', 'ラッコ': 'Sea Otter',
+    'アザラシ': 'Seal', 'シャチ': 'Orca', 'クジラ': 'Whale', 'イルカ': 'Dolphin',
+    'マンボウ': 'Ocean Sunfish', 'アンコウ': 'Anglerfish', 'ハシビロコウ': 'Shoebill',
+    'エリマキトカゲ': 'Frilled Lizard', 'ウーパールーパー': 'Axolotl',
+    'モモンガ': 'Flying Squirrel', 'カピバラ': 'Capybara', '馬': 'Horse',
+    '熊': 'Bear', '蛙': 'Frog', 'カエル': 'Frog',
+    '侍': 'Samurai', '忍者': 'Ninja', '将軍': 'Shogun', '力士': 'Sumo Wrestler',
+    '歌舞伎役者': 'Kabuki Actor', '魔法使い': 'Wizard', '海賊': 'Pirate',
+    '騎士': 'Knight', '宇宙飛行士': 'Astronaut', '探偵': 'Detective',
+    '怪盗': 'Phantom Thief', 'リーゼントの先輩': 'Pompadour Delinquent',
+    'マッチョ': 'Bodybuilder', 'バレリーナ': 'Ballerina', '指揮者': 'Maestro',
+    'ロックギタリスト': 'Rock Guitarist', 'スケーター': 'Skater', 'ボクサー': 'Boxer',
+    '魔女': 'Witch', 'サンタクロース': 'Santa Claus', '宇宙人': 'Alien', '幽霊': 'Ghost',
+    'エビフライ': 'Fried Shrimp', '盆栽': 'Bonsai Tree', '富士山': 'Mount Fuji',
+    'モアイ像': 'Moai Statue', '自由の女神': 'Statue of Liberty',
+    '東京タワー': 'Tokyo Tower', '蒸気機関車': 'Steam Locomotive', '帆船': 'Sailing Ship',
+    '戦闘機': 'Fighter Jet', 'UFO': 'UFO', 'ロボット': 'Giant Robot',
+    '宝箱': 'Treasure Chest', '王冠': 'Royal Crown', '日本刀': 'Katana',
+    'バイオリン': 'Violin', 'グランドピアノ': 'Grand Piano',
+    'ソフトクリーム': 'Soft Serve Ice Cream', 'クロワッサン': 'Croissant',
+    'たこ焼き': 'Takoyaki', 'ラーメン': 'Bowl of Ramen', '焚き火': 'Campfire',
+    '竜巻': 'Tornado', '稲妻': 'Lightning Bolt', '流れ星': 'Shooting Star',
+    '打ち上げ花火': 'Fireworks', '砂時計': 'Hourglass', 'ランタン': 'Lantern',
+    '蓄音機': 'Gramophone', '埴輪': 'Haniwa Clay Figure', '土偶': 'Dogu Figurine'
   };
 
   const SYNONYM_GROUPS = [
-    // 神獣・幻想・伝説 (20)
     ['龍', '竜', 'りゅう', 'リュウ', 'ドラゴン', 'dragon', '龍神', 'りゅうじん'],
     ['鳳凰', 'ほうおう', 'ホウオウ', 'フェニックス', '不死鳥', 'ふしちょう', '火の鳥', 'ひのとり', 'phoenix'],
     ['ペガサス', 'ぺがさす', '天馬', 'てんま', 'pegasus'],
@@ -236,7 +126,6 @@
     ['鬼', 'おに', 'オニ', '赤鬼', '青鬼', 'oni', 'demon', 'ogre'],
     ['仙人', 'せんにん', 'センニン', 'hermit', 'sage'],
 
-    // 動物・猛獣・鳥・水生生物・昆虫 (60)
     ['梟', 'ふくろう', 'フクロウ', 'owl', 'ミミズク', 'みみずく'],
     ['鷲', 'わし', 'ワシ', '鷹', 'たか', 'タカ', 'eagle', 'hawk'],
     ['豹', 'ひょう', 'ヒョウ', '黒豹', 'くろひょう', 'チーター', 'ジャガー', 'leopard', 'panther'],
@@ -306,7 +195,6 @@
     ['熊', 'くま', 'クマ', 'ヒグマ', 'グリズリー', 'シロクマ', 'bear'],
     ['蛙', 'かえる', 'カエル', 'ガマガエル', 'frog', 'toad'],
 
-    // 人物・キャラクター・職業 (20)
     ['侍', 'さむらい', 'サムライ', '武士', 'ぶし', '剣士', 'けんし', '浪人', 'samurai'],
     ['忍者', 'にんじゃ', 'ニンジャ', 'しのび', '忍び', 'くノ一', 'ninja', 'shinobi'],
     ['将軍', 'しょうぐん', 'ショウグン', '殿様', 'とのさま', '武将', 'ぶしょう', '大名', 'shogun'],
@@ -329,7 +217,6 @@
     ['宇宙人', 'うちゅうじん', 'エイリアン', 'グレイ', 'alien'],
     ['幽霊', 'ゆうれい', 'おばけ', 'お化け', 'オバケ', 'ゴースト', 'ghost'],
 
-    // 日常・グルメ・乗り物・建造物・カオス (30)
     ['盆栽', 'ぼんさい', 'ボンサイ', '松', 'まつ', '松の木', '木', 'bonsai'],
     ['富士山', 'ふじさん', 'フジサン', '山', 'やま', '霊峰富士', '赤富士', 'mtfuji', 'fuji', 'mountain'],
     ['モアイ像', 'もあいぞう', 'モアイ', 'もあい', 'moai'],
@@ -363,12 +250,20 @@
 
   /**
    * Formats the museum brass plaque caption concisely in Japanese.
-   * English subtitles ("Suddenly a...") and site suffixes are intentionally omitted
-   * so the plaque keeps an authentic Japanese aesthetic and never truncates.
    */
   function formatPlaqueText(rawTitle) {
     const cleanTitle = (rawTitle || '').trim() || '龍';
     return `「見えたんよ、${cleanTitle}が。」`;
+  }
+
+  /**
+   * Formats countdown seconds as M:SS (e.g. 300 -> "5:00", 65 -> "1:05", 9 -> "0:09").
+   */
+  function formatTimerDisplay(totalSeconds) {
+    const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   }
 
   function createSeededRandom(seed) {
@@ -391,6 +286,156 @@
       return 100000 + (buf[0] % 900000);
     }
     return Math.floor(100000 + Math.random() * 900000);
+  }
+
+  /**
+   * Deterministic daily ink seed ("今日の一墨") shared by all players on the same calendar day.
+   */
+  function getDailyInkInfo(dateInput) {
+    const d = dateInput instanceof Date ? dateInput : new Date();
+    const y = d.getFullYear();
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    const dateKey = `${y}-${m < 10 ? '0' : ''}${m}-${day < 10 ? '0' : ''}${day}`;
+    const displayDate = `${m}/${day}`;
+    const numericKey = y * 10000 + m * 100 + day;
+    const rand = createSeededRandom(numericKey ^ 0x51a7c0de);
+    const seed = 100000 + Math.floor(rand() * 900000);
+    return { seed, dateKey, displayDate };
+  }
+
+  /**
+   * Normalizes physical slam/swipe parameters (power: 0=繊細, 1=標準, 2=豪快; dir: 0=無指向, 1=右, 2=左, 3=上, 4=下).
+   */
+  function normalizeSplatOpts(opts) {
+    if (!opts || typeof opts !== 'object') {
+      return { power: 1, dir: 0 };
+    }
+    const rawPower = Number(opts.power);
+    const power = Number.isFinite(rawPower) ? Math.max(0, Math.min(2, Math.round(rawPower))) : 1;
+    const rawDir = Number(opts.dir);
+    const dir = Number.isFinite(rawDir) ? Math.max(0, Math.min(4, Math.round(rawDir))) : 0;
+    return { power, dir };
+  }
+
+  function parseSplatOptsParam(paramStr) {
+    if (!paramStr || typeof paramStr !== 'string') return { power: 1, dir: 0 };
+    const m = /^p([0-2])d([0-4])$/.exec(paramStr.trim());
+    if (!m) return { power: 1, dir: 0 };
+    return { power: Number(m[1]), dir: Number(m[2]) };
+  }
+
+  function formatSplatOptsParam(opts) {
+    const norm = normalizeSplatOpts(opts);
+    if (norm.power === 1 && norm.dir === 0) return '';
+    return `p${norm.power}d${norm.dir}`;
+  }
+
+  /**
+   * Evaluates the artwork's mitate craftsmanship — celebrating minimal-stroke magic
+   * ("最小限の描き足しで別物に見せる") while warmly honoring detailed drawings too.
+   */
+  function evaluateMitateStyle(strokes) {
+    const list = Array.isArray(strokes) ? strokes : [];
+    const activeStrokes = list.filter((st) => st && st.tool !== 'eraser' && st.points && st.points.length > 0);
+    const strokeCount = activeStrokes.length;
+
+    let totalLength = 0;
+    let usedGold = false;
+    for (const st of activeStrokes) {
+      if (st.tool === 'gold') usedGold = true;
+      const pts = st.points;
+      if (pts.length === 1) {
+        totalLength += (st.size || 13) * 0.8;
+      } else {
+        for (let i = 1; i < pts.length; i++) {
+          totalLength += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        }
+      }
+    }
+
+    if (strokeCount === 0) {
+      return {
+        strokeCount: 0,
+        totalLength: 0,
+        inkRespectScore: 100,
+        rankTitle: '無筆の境地',
+        rankSub: '墨そのものを愛でる',
+        tier: 'zen',
+        usedGold: false
+      };
+    }
+
+    // Score gently reflects how much of the original splatter was preserved without harsh penalties
+    const strokePenalty = Math.max(0, strokeCount - 2) * 2.4;
+    const lengthPenalty = Math.max(0, (totalLength - 420) / 140);
+    const inkRespectScore = Math.max(35, Math.min(100, Math.round(100 - strokePenalty - lengthPenalty)));
+
+    let rankTitle = '細密描き込み';
+    let rankSub = '墨と筆致が響き合う力作';
+    let tier = 'crafted';
+
+    if (strokeCount <= 3 && totalLength <= 1100) {
+      rankTitle = 'ひと筆見立て';
+      rankSub = '閃きの線で息を吹き込む';
+      tier = 'master';
+    } else if (strokeCount <= 7 && totalLength <= 2200) {
+      rankTitle = '余白見立て';
+      rankSub = '墨の勢いと余白を活かす';
+      tier = 'adept';
+    } else if (strokeCount <= 16) {
+      rankTitle = '自在見立て';
+      rankSub = '墨の表情を豊かに広げる';
+      tier = 'skilled';
+    }
+
+    return {
+      strokeCount,
+      totalLength: Math.round(totalLength),
+      inkRespectScore,
+      rankTitle,
+      rankSub,
+      tier,
+      usedGold
+    };
+  }
+
+  /**
+   * Formats a quiet museum wall accession caption listing the actual mediums used
+   * (e.g. "墨見立 所蔵 · 墨 #314159 · 濃墨・金泥・越前和紙風") without grading stroke count.
+   */
+  function formatShowcaseMediumLabel(state) {
+    const strokes = Array.isArray(state && state.strokes) ? state.strokes : [];
+    const mediums = ['墨'];
+    const hasSumi = strokes.some((s) => s && s.tool === 'sumi');
+    const hasUsuzumi = strokes.some((s) => s && s.tool === 'usuzumi');
+    const hasShu = strokes.some((s) => s && s.tool === 'shu');
+    const hasGold = strokes.some((s) => s && s.tool === 'gold');
+    const hasWhite = strokes.some((s) => s && s.tool === 'white');
+    if (state && state.pinkSplashed) mediums.push('紅しぶき');
+    if (hasSumi) mediums.push('濃墨');
+    if (hasUsuzumi) mediums.push('淡墨');
+    if (hasShu) mediums.push('朱墨');
+    if (hasGold) mediums.push('金泥');
+    if (hasWhite) mediums.push('胡粉白');
+    mediums.push('和紙');
+    const seedPart = state && state.seed ? `墨番号 #${state.seed}` : '所蔵作品';
+    return `墨見立 所蔵 · ${seedPart} · ${mediums.join('・')}`;
+  }
+
+  /**
+   * Computes a natural timelapse playback duration proportional to actual stroke & segment volume.
+   * Prevents 2-stroke works from dragging and 40-stroke works from rushing past.
+   */
+  function computeTimelapseDurationMs(strokeCount, segmentCount) {
+    const sCount = Math.max(0, Number(strokeCount) || 0);
+    const segCount = Math.max(0, Number(segmentCount) || 0);
+    if (sCount === 0 || segCount === 0) return 0;
+    if (sCount <= 3 && segCount <= 45) {
+      return Math.round(Math.max(950, Math.min(1550, 720 + segCount * 18)));
+    }
+    const base = 1150 + sCount * 95 + segCount * 11;
+    return Math.round(Math.max(1300, Math.min(5400, base)));
   }
 
   function getStampCharLayout(rawName) {
@@ -450,7 +495,7 @@
     return (hi << 6) | lo;
   }
 
-  // Obfuscate UTF-8 strings (title / stampText) via XOR + Base64URL so quiz answers aren't exposed in plaintext URLs
+  // Obfuscate UTF-8 strings (title / stampText / quizHint) via XOR + Base64URL
   const XOR_KEY = [0x5a, 0xa5, 0x3c, 0xc3, 0x7e, 0xe7, 0x19, 0x91];
 
   function obfuscateTextToB64Url(str) {
@@ -505,13 +550,9 @@
     return Buffer.from(bytes).toString('utf8');
   }
 
-  const TOOL_CODE_MAP = { sumi: 'S', usuzumi: 'U', gold: 'G', white: 'W', eraser: 'E' };
-  const REV_TOOL_MAP = { S: 'sumi', U: 'usuzumi', G: 'gold', W: 'white', E: 'eraser' };
+  const TOOL_CODE_MAP = { sumi: 'S', usuzumi: 'U', shu: 'R', gold: 'G', white: 'W', eraser: 'E' };
+  const REV_TOOL_MAP = { S: 'sumi', U: 'usuzumi', R: 'shu', G: 'gold', W: 'white', E: 'eraser' };
 
-  /**
-   * Ramer-Douglas-Peucker (RDP) stroke point simplification that preserves
-   * curvature extremes, start/end points, and the final flick taper tip.
-   */
   function simplifyStrokePoints(pts, epsilon = 2.0, maxPoints = 44) {
     if (!pts || pts.length <= 3) return pts ? pts.slice() : [];
 
@@ -519,7 +560,7 @@
     const keep = new Uint8Array(len);
     keep[0] = 1;
     keep[len - 1] = 1;
-    if (len >= 2) keep[len - 2] = 1; // Preserve flick taper penultimate point
+    if (len >= 2) keep[len - 2] = 1;
 
     const stack = [[0, len - 1]];
     while (stack.length > 0) {
@@ -593,16 +634,39 @@
     return Math.max(0.5, (baseSize || 13) * ratio);
   }
 
+  const MAX_PAYLOAD_LENGTH = 100000;
+  const MAX_DECODED_STROKES = 500;
+  const MAX_POINTS_PER_STROKE = 2000;
+  const MAX_TITLE_CHARS = 24;
+  const MAX_STAMP_CHARS = 6;
+  const MAX_HINT_CHARS = 18;
+
+  function clampBrushSize(rawSize) {
+    const num = Number(rawSize);
+    if (!Number.isFinite(num) || num <= 0) return 13;
+    return Math.max(1, Math.min(80, num));
+  }
+
+  function trimChars(str, maxLen) {
+    if (typeof str !== 'string') return '';
+    return Array.from(str.trim()).slice(0, maxLen).join('');
+  }
+
+  function isSafeImageDataUrl(value) {
+    if (typeof value !== 'string') return false;
+    return /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value);
+  }
+
   /**
    * Compact V2 URL-safe payload encoder with answer obfuscation, RDP stroke simplification,
-   * and per-point dynamic brush width preservation (Bit 5 flag = 32).
-   * Format: v2.<obfTitle>.<flags>.<obfStamp>~<stroke1>.<coords>...
+   * dynamic brush widths, optional splat physics profile, and optional author quiz hint.
+   * Format: v2.<obfTitle>.<flags>.<obfStamp>[.<splatCode>.<obfHint>]~<stroke1>.<coords>...
    */
   function encodeQuizPayload(state) {
     const serializedStrokes = [];
     const strokes = state.strokes || [];
-    const maxPointsPerStroke = strokes.length > 45 ? 24 : 40;
-    const rdpEpsilon = strokes.length > 45 ? 3.2 : 2.0;
+    const maxPointsPerStroke = strokes.length > 60 ? 18 : (strokes.length > 35 ? 24 : 38);
+    const rdpEpsilon = strokes.length > 60 ? 3.8 : (strokes.length > 35 ? 3.0 : 2.1);
 
     for (const st of strokes) {
       const pts = st.points;
@@ -628,33 +692,20 @@
       32; // Bit 5 indicates 5-char (x, y, w) tuples
     const flagChar = B64_CHARS[flagByte & 63];
 
-    return `v2.${obfTitle}.${flagChar}.${obfStamp}~${serializedStrokes.join('.')}`;
-  }
+    const splatCode = formatSplatOptsParam(state.splatOpts);
+    const cleanHint = trimChars(state.quizAuthorHint || '', MAX_HINT_CHARS);
+    const obfHint = cleanHint ? obfuscateTextToB64Url(cleanHint) : '';
 
-  const MAX_PAYLOAD_LENGTH = 100000;
-  const MAX_DECODED_STROKES = 500;
-  const MAX_POINTS_PER_STROKE = 2000;
-  const MAX_TITLE_CHARS = 24;
-  const MAX_STAMP_CHARS = 6;
+    let header = `v2.${obfTitle}.${flagChar}.${obfStamp}`;
+    if (splatCode || obfHint) {
+      header += `.${splatCode}.${obfHint}`;
+    }
 
-  function clampBrushSize(rawSize) {
-    const num = Number(rawSize);
-    if (!Number.isFinite(num) || num <= 0) return 13;
-    return Math.max(1, Math.min(80, num));
-  }
-
-  function trimChars(str, maxLen) {
-    if (typeof str !== 'string') return '';
-    return Array.from(str.trim()).slice(0, maxLen).join('');
-  }
-
-  function isSafeImageDataUrl(value) {
-    if (typeof value !== 'string') return false;
-    return /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value);
+    return `${header}~${serializedStrokes.join('.')}`;
   }
 
   /**
-   * Decodes V2 compact obfuscated payloads (both 5-char width-aware and 4-char legacy V2)
+   * Decodes V2 compact obfuscated payloads (both extended 6-token and legacy 4-token V2)
    * as well as legacy V1 JSON payloads, enforcing strict size and count bounds.
    */
   function decodeQuizPayload(encodedStr) {
@@ -662,7 +713,6 @@
       return null;
     }
 
-    // V2 Compact Obfuscated Format
     if (encodedStr.startsWith('v2.')) {
       try {
         const tildeIdx = encodedStr.indexOf('~');
@@ -674,6 +724,8 @@
         const flagCode = flagChar.charCodeAt(0);
         const flagVal = flagCode < 128 && B64_DECODE_TABLE[flagCode] >= 0 ? B64_DECODE_TABLE[flagCode] : 0;
         const stampText = trimChars(deobfuscateB64UrlToText(hTokens[3] || ''), MAX_STAMP_CHARS);
+        const splatOpts = parseSplatOptsParam(hTokens[4] || '');
+        const quizAuthorHint = trimChars(deobfuscateB64UrlToText(hTokens[5] || ''), MAX_HINT_CHARS);
 
         const pink = Boolean(flagVal & 1);
         const rotation = ((flagVal >> 1) & 3) * 90;
@@ -719,6 +771,8 @@
           stampText,
           stampStyle,
           signaturePos,
+          splatOpts,
+          quizAuthorHint,
           strokes: decodedStrokes
         };
       } catch (_) {
@@ -767,6 +821,8 @@
         stampText: trimChars(typeof obj.g === 'string' ? obj.g : '', MAX_STAMP_CHARS),
         stampStyle: obj.y === 'hakubun' ? 'hakubun' : 'shubun',
         signaturePos: obj.o === 'left' ? 'left' : 'right',
+        splatOpts: { power: 1, dir: 0 },
+        quizAuthorHint: '',
         strokes: decodedStrokes
       };
     } catch (_) {
@@ -782,28 +838,69 @@
       .replace(/[\u30a1-\u30f6]/g, (m) => String.fromCharCode(m.charCodeAt(0) - 0x60));
   }
 
-  // Pre-computed normalized synonym sets for O(1) group lookup
   const NORMALIZED_SYNONYM_SETS = SYNONYM_GROUPS.map(
     (group) => new Set(group.map(toHiraganaNormalized))
   );
 
-  function checkQuizAnswerMatch(guessRaw, answerRaw) {
+  /**
+   * Evaluates a quiz guess with exact, synonym, and free-form partial keyword matching.
+   * Returns { matched: boolean, kind: 'exact' | 'synonym' | 'partial_accept' | 'partial_close' | 'miss', matchedKeyword?: string }
+   */
+  function evaluateQuizGuess(guessRaw, answerRaw) {
     const gNorm = toHiraganaNormalized(guessRaw);
     const aNorm = toHiraganaNormalized(answerRaw);
-    if (!gNorm || !aNorm) return false;
-    if (gNorm === aNorm) return true;
+    if (!gNorm || !aNorm) return { matched: false, kind: 'miss' };
+
+    if (gNorm === aNorm) {
+      return { matched: true, kind: 'exact' };
+    }
 
     for (const normSet of NORMALIZED_SYNONYM_SETS) {
       if (normSet.has(aNorm) && normSet.has(gNorm)) {
-        return true;
+        return { matched: true, kind: 'synonym' };
       }
     }
-    return false;
+
+    // Free-form compound title support (e.g., Answer: "湯気立つラーメン", Guess: "ラーメン")
+    const acceptRatio = gNorm.length >= 3 ? 0.42 : 0.55;
+    if (aNorm.length >= 3 && gNorm.length >= 2) {
+      if (aNorm.includes(gNorm)) {
+        if (gNorm.length / aNorm.length >= acceptRatio) {
+          return { matched: true, kind: 'partial_accept', matchedKeyword: guessRaw.trim() };
+        }
+        return { matched: false, kind: 'partial_close', matchedKeyword: guessRaw.trim() };
+      }
+      if (gNorm.includes(aNorm) && aNorm.length >= 2) {
+        return { matched: true, kind: 'partial_accept', matchedKeyword: answerRaw.trim() };
+      }
+    }
+
+    // Check if guess belongs to a synonym group whose keyword appears inside a longer free-form answer
+    if (aNorm.length >= 3) {
+      for (const normSet of NORMALIZED_SYNONYM_SETS) {
+        if (!normSet.has(gNorm)) continue;
+        for (const alias of normSet) {
+          if (alias.length >= 1 && aNorm.includes(alias)) {
+            const aliasRatio = alias.length >= 3 ? 0.42 : 0.55;
+            if (alias.length / aNorm.length >= aliasRatio) {
+              return { matched: true, kind: 'partial_accept', matchedKeyword: guessRaw.trim() };
+            }
+            return { matched: false, kind: 'partial_close', matchedKeyword: guessRaw.trim() };
+          }
+        }
+      }
+    }
+
+    return { matched: false, kind: 'miss' };
+  }
+
+  function checkQuizAnswerMatch(guessRaw, answerRaw) {
+    return evaluateQuizGuess(guessRaw, answerRaw).matched;
   }
 
   /**
    * Maps normalized viewport coordinates (u, v in [0, 1]) to internal canvas coordinates,
-   * accounting for continuous zoom scale (1.0x–3.5x, or legacy boolean true=2x) and 0°/90°/180°/270° rotation.
+   * accounting for continuous zoom scale (1.0x–3.5x) and 0°/90°/180°/270° rotation.
    */
   function mapNormalizedToCanvasPoint(u, v, zoomScaleOrActive, zoomPanX, zoomPanY, rotation) {
     const scale = typeof zoomScaleOrActive === 'number'
@@ -855,42 +952,69 @@
     }
   }
 
-  function saveArtworkToGallery(state, thumbnailDataUrl = '', storage = null) {
+  /**
+   * Saves completed artwork to gallery with automatic QuotaExceeded recovery
+   * (gracefully trims oldest items or drops oldest thumbnails rather than failing silently).
+   */
+  function saveArtworkToGalleryWithStatus(state, thumbnailDataUrl = '', storage = null) {
     const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
-    if (!store || !state || !state.seed) return [];
-    try {
-      const list = loadGalleryFromStorage(store);
-      const payload = encodeQuizPayload(state);
-      const id = `${state.seed}_${state.rotation || 0}_${state.artworkTitle || '龍'}`;
-      const existingIdx = list.findIndex((item) => item.id === id);
-      const entry = {
-        id,
-        seed: state.seed,
-        rotation: state.rotation || 0,
-        pinkSplashed: Boolean(state.pinkSplashed),
-        title: state.artworkTitle || '龍',
-        mode: state.mode || 'free',
-        signatureMode: state.signatureMode || 'none',
-        stampText: state.stampText || '',
-        stampStyle: state.stampStyle || 'shubun',
-        signaturePos: state.signaturePos || 'right',
-        payload,
-        thumb: thumbnailDataUrl || '',
-        createdAt: Date.now()
-      };
-
-      if (existingIdx >= 0) {
-        list.splice(existingIdx, 1);
-      }
-      list.unshift(entry);
-      while (list.length > MAX_GALLERY_ITEMS) {
-        list.pop();
-      }
-      store.setItem(GALLERY_STORAGE_KEY, JSON.stringify(list));
-      return list;
-    } catch (_) {
-      return [];
+    if (!store || !state || !state.seed) {
+      return { items: [], saved: false, trimmed: false, quotaError: false };
     }
+
+    const list = loadGalleryFromStorage(store);
+    const payload = encodeQuizPayload(state);
+    const id = `${state.seed}_${state.rotation || 0}_${state.artworkTitle || '龍'}`;
+    const existingIdx = list.findIndex((item) => item.id === id);
+    const mitate = evaluateMitateStyle(state.strokes);
+    const entry = {
+      id,
+      seed: state.seed,
+      rotation: state.rotation || 0,
+      pinkSplashed: Boolean(state.pinkSplashed),
+      splatOpts: normalizeSplatOpts(state.splatOpts),
+      title: state.artworkTitle || '龍',
+      mode: state.mode || 'free',
+      strokeCount: mitate.strokeCount,
+      rankTitle: mitate.rankTitle,
+      signatureMode: state.signatureMode || 'none',
+      stampText: state.stampText || '',
+      stampStyle: state.stampStyle || 'shubun',
+      signaturePos: state.signaturePos || 'right',
+      payload,
+      thumb: thumbnailDataUrl || '',
+      createdAt: Date.now()
+    };
+
+    if (existingIdx >= 0) {
+      list.splice(existingIdx, 1);
+    }
+    list.unshift(entry);
+    while (list.length > MAX_GALLERY_ITEMS) {
+      list.pop();
+    }
+
+    let trimmed = false;
+    while (list.length > 0) {
+      try {
+        store.setItem(GALLERY_STORAGE_KEY, JSON.stringify(list));
+        return { items: list, saved: true, trimmed, quotaError: false };
+      } catch (_) {
+        trimmed = true;
+        if (list.length > 1) {
+          list.pop();
+        } else if (list[0].thumb) {
+          list[0].thumb = '';
+        } else {
+          return { items: loadGalleryFromStorage(store), saved: false, trimmed: true, quotaError: true };
+        }
+      }
+    }
+    return { items: [], saved: false, trimmed: true, quotaError: true };
+  }
+
+  function saveArtworkToGallery(state, thumbnailDataUrl = '', storage = null) {
+    return saveArtworkToGalleryWithStatus(state, thumbnailDataUrl, storage).items;
   }
 
   function deleteArtworkFromGallery(id, storage = null) {
@@ -936,6 +1060,7 @@
         seed: state.seed,
         rotation: state.rotation || 0,
         mode: state.mode || 'free',
+        splatOpts: normalizeSplatOpts(state.splatOpts),
         challengeWord: state.challengeWord || '龍',
         timerRemaining: typeof state.timerRemaining === 'number' ? state.timerRemaining : CHALLENGE_TIME_SEC,
         pinkSplashed: Boolean(state.pinkSplashed),
@@ -977,6 +1102,7 @@
         seed: draft.seed,
         rotation: draft.rotation || 0,
         mode: draft.mode || 'free',
+        splatOpts: normalizeSplatOpts(draft.splatOpts),
         challengeWord: draft.challengeWord || '龍',
         timerRemaining: typeof draft.timerRemaining === 'number' ? draft.timerRemaining : CHALLENGE_TIME_SEC,
         pinkSplashed: Boolean(draft.pinkSplashed),
@@ -999,13 +1125,22 @@
   exports.CANVAS_SIZE = CANVAS_SIZE;
   exports.MAX_WHITE_INK_DISTANCE = MAX_WHITE_INK_DISTANCE;
   exports.CHALLENGE_TIME_SEC = CHALLENGE_TIME_SEC;
+  exports.CHALLENGE_PASS_PENALTY_SEC = CHALLENGE_PASS_PENALTY_SEC;
   exports.B64_CHARS = B64_CHARS;
   exports.CHALLENGE_WORDS = CHALLENGE_WORDS;
   exports.ENGLISH_DICT = ENGLISH_DICT;
   exports.SYNONYM_GROUPS = SYNONYM_GROUPS;
   exports.formatPlaqueText = formatPlaqueText;
+  exports.formatTimerDisplay = formatTimerDisplay;
   exports.createSeededRandom = createSeededRandom;
   exports.generateRandomSeed = generateRandomSeed;
+  exports.getDailyInkInfo = getDailyInkInfo;
+  exports.normalizeSplatOpts = normalizeSplatOpts;
+  exports.parseSplatOptsParam = parseSplatOptsParam;
+  exports.formatSplatOptsParam = formatSplatOptsParam;
+  exports.evaluateMitateStyle = evaluateMitateStyle;
+  exports.formatShowcaseMediumLabel = formatShowcaseMediumLabel;
+  exports.computeTimelapseDurationMs = computeTimelapseDurationMs;
   exports.getStampCharLayout = getStampCharLayout;
   exports.encodeU12 = encodeU12;
   exports.decodeU12 = decodeU12;
@@ -1015,10 +1150,12 @@
   exports.encodeQuizPayload = encodeQuizPayload;
   exports.decodeQuizPayload = decodeQuizPayload;
   exports.toHiraganaNormalized = toHiraganaNormalized;
+  exports.evaluateQuizGuess = evaluateQuizGuess;
   exports.checkQuizAnswerMatch = checkQuizAnswerMatch;
   exports.mapNormalizedToCanvasPoint = mapNormalizedToCanvasPoint;
   exports.loadGalleryFromStorage = loadGalleryFromStorage;
   exports.saveArtworkToGallery = saveArtworkToGallery;
+  exports.saveArtworkToGalleryWithStatus = saveArtworkToGalleryWithStatus;
   exports.deleteArtworkFromGallery = deleteArtworkFromGallery;
   exports.saveDraftToStorage = saveDraftToStorage;
   exports.loadDraftFromStorage = loadDraftFromStorage;
