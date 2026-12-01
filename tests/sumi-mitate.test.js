@@ -447,9 +447,77 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
     indexHtml.includes('id="whiteMiniFill"'),
     'Game-First UI includes separated paper stage bar, explanatory extra-tools popover, title mode cards, and inline white gauge'
   );
+
+  // 13. Security & Best-Practice Guardrails: Payload Bounds, Image URI Validation, Zero Unused CDN & Server Isolation
+  assert(
+    !indexHtml.includes('cdn.tailwindcss.com'),
+    'Unused Tailwind Play CDN script is removed from index.html'
+  );
+  assert(
+    config.decodeQuizPayload('v2.' + 'A'.repeat(100001)) === null,
+    'decodeQuizPayload rejects oversized payloads (> 100,000 chars)'
+  );
+  assert(
+    config.isSafeImageDataUrl('data:image/jpeg;base64,/9j/4AAQSkZJRg==') === true &&
+    config.isSafeImageDataUrl('data:image/png;base64,iVBORw0KGgo=') === true &&
+    config.isSafeImageDataUrl('javascript:alert(1)') === false &&
+    config.isSafeImageDataUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=') === false &&
+    config.isSafeImageDataUrl('data:text/html;base64,PHNjcmlwdD4=') === false,
+    'isSafeImageDataUrl allows only raster image data URLs and rejects script/SVG/HTML schemes'
+  );
 }
 
-console.log(`\nResults: ${passed} passed, ${failed} failed.`);
-if (failed > 0) {
-  process.exit(1);
+// 14. Server Integration Check (Static routes, security headers & private file isolation)
+async function runServerChecks() {
+  const http = require('http');
+  const { createApp } = require('../server.js');
+  const app = createApp();
+  const server = await new Promise((resolve) => {
+    const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+  const { port } = server.address();
+
+  const request = (reqPath) => new Promise((resolve, reject) => {
+    const req = http.get({ hostname: '127.0.0.1', port, path: reqPath }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
+    });
+    req.on('error', reject);
+  });
+
+  try {
+    const home = await request('/');
+    assert(home.status === 200, 'Server serves / with HTTP 200');
+    assert(home.headers['x-content-type-options'] === 'nosniff', 'Server sets X-Content-Type-Options: nosniff');
+    assert(!home.headers['x-powered-by'], 'Server disables X-Powered-By header');
+    assert(!home.headers['x-frame-options'], 'Server omits X-Frame-Options for iframe compatibility');
+
+    const css = await request('/css/styles.css');
+    const js = await request('/js/app.js');
+    const health = await request('/health');
+    assert(css.status === 200 && js.status === 200 && health.status === 200, 'Server serves /css/styles.css, /js/app.js, and /health with HTTP 200');
+
+    const leakedServer = await request('/server.js');
+    const leakedPkg = await request('/package.json');
+    const leakedTests = await request('/tests/sumi-mitate.test.js');
+    assert(
+      leakedServer.status === 404 && leakedPkg.status === 404 && leakedTests.status === 404,
+      'Server blocks access to internal files (server.js, package.json, tests/)'
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 }
+
+runServerChecks()
+  .then(() => {
+    console.log(`\nResults: ${passed} passed, ${failed} failed.`);
+    if (failed > 0) {
+      process.exit(1);
+    }
+  })
+  .catch((err) => {
+    console.error('Server test error:', err);
+    process.exit(1);
+  });
+

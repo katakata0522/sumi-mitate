@@ -492,14 +492,34 @@
         }
       }
 
-      // Desktop fallback: open X (Twitter) intent & copy URL
-      try {
-        const xIntent = new URL('https://twitter.com/intent/tweet');
-        xIntent.searchParams.set('text', shareText);
-        xIntent.searchParams.set('url', shareUrl);
-        window.open(xIntent.toString(), '_blank', 'noopener,noreferrer');
-      } catch (_) {}
-      this.showToast('X（旧Twitter）投稿画面を開きました');
+      // Desktop / iframe fallback: copy post text & URL cleanly without relying on blocked popups
+      const fullSharePayload = `${shareText}\n${shareUrl}`;
+      let copied = false;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(fullSharePayload);
+          copied = true;
+        } catch (_) {}
+      }
+      if (!copied) {
+        try {
+          const textarea = document.createElement('textarea');
+          textarea.value = fullSharePayload;
+          textarea.setAttribute('readonly', '');
+          textarea.style.position = 'fixed';
+          textarea.style.top = '-9999px';
+          textarea.style.left = '-9999px';
+          document.body.appendChild(textarea);
+          textarea.select();
+          copied = Boolean(document.execCommand('copy'));
+          document.body.removeChild(textarea);
+        } catch (_) {}
+      }
+      this.showToast(
+        copied
+          ? '共有テキストとURLをコピーしました（SNSやLINEに貼り付けて投稿できます）'
+          : 'お使いのブラウザでは共有メニューを開けませんでした'
+      );
     }
 
     exportTimelapseVideo() {

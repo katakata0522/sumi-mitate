@@ -631,12 +631,36 @@
     return `v2.${obfTitle}.${flagChar}.${obfStamp}~${serializedStrokes.join('.')}`;
   }
 
+  const MAX_PAYLOAD_LENGTH = 100000;
+  const MAX_DECODED_STROKES = 500;
+  const MAX_POINTS_PER_STROKE = 2000;
+  const MAX_TITLE_CHARS = 24;
+  const MAX_STAMP_CHARS = 6;
+
+  function clampBrushSize(rawSize) {
+    const num = Number(rawSize);
+    if (!Number.isFinite(num) || num <= 0) return 13;
+    return Math.max(1, Math.min(80, num));
+  }
+
+  function trimChars(str, maxLen) {
+    if (typeof str !== 'string') return '';
+    return Array.from(str.trim()).slice(0, maxLen).join('');
+  }
+
+  function isSafeImageDataUrl(value) {
+    if (typeof value !== 'string') return false;
+    return /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value);
+  }
+
   /**
    * Decodes V2 compact obfuscated payloads (both 5-char width-aware and 4-char legacy V2)
-   * as well as legacy V1 JSON payloads.
+   * as well as legacy V1 JSON payloads, enforcing strict size and count bounds.
    */
   function decodeQuizPayload(encodedStr) {
-    if (!encodedStr || typeof encodedStr !== 'string') return null;
+    if (!encodedStr || typeof encodedStr !== 'string' || encodedStr.length > MAX_PAYLOAD_LENGTH) {
+      return null;
+    }
 
     // V2 Compact Obfuscated Format
     if (encodedStr.startsWith('v2.')) {
@@ -645,10 +669,11 @@
         const headerPart = tildeIdx >= 0 ? encodedStr.slice(0, tildeIdx) : encodedStr;
         const strokesPart = tildeIdx >= 0 ? encodedStr.slice(tildeIdx + 1) : '';
         const hTokens = headerPart.split('.');
-        const title = deobfuscateB64UrlToText(hTokens[1] || '') || '龍';
+        const title = trimChars(deobfuscateB64UrlToText(hTokens[1] || ''), MAX_TITLE_CHARS) || '龍';
         const flagChar = hTokens[2] || 'A';
-        const flagVal = B64_DECODE_TABLE[flagChar.charCodeAt(0)] || 0;
-        const stampText = deobfuscateB64UrlToText(hTokens[3] || '');
+        const flagCode = flagChar.charCodeAt(0);
+        const flagVal = flagCode < 128 && B64_DECODE_TABLE[flagCode] >= 0 ? B64_DECODE_TABLE[flagCode] : 0;
+        const stampText = trimChars(deobfuscateB64UrlToText(hTokens[3] || ''), MAX_STAMP_CHARS);
 
         const pink = Boolean(flagVal & 1);
         const rotation = ((flagVal >> 1) & 3) * 90;
@@ -660,16 +685,16 @@
         const decodedStrokes = [];
         if (strokesPart) {
           const sTokens = strokesPart.split('.');
-          for (let i = 0; i + 1 < sTokens.length; i += 2) {
+          for (let i = 0; i + 1 < sTokens.length && decodedStrokes.length < MAX_DECODED_STROKES; i += 2) {
             const head = sTokens[i];
             const coords = sTokens[i + 1];
             if (!head || !coords) continue;
             const tool = REV_TOOL_MAP[head[0]] || 'sumi';
-            const size = Number(head.slice(1)) || 13;
+            const size = clampBrushSize(head.slice(1));
             const pts = [];
-            for (let c = 0; c + tupleStep - 1 < coords.length; c += tupleStep) {
-              const x = decodeU12(coords, c);
-              const y = decodeU12(coords, c + 2);
+            for (let c = 0; c + tupleStep - 1 < coords.length && pts.length < MAX_POINTS_PER_STROKE; c += tupleStep) {
+              const x = Math.min(CANVAS_SIZE, decodeU12(coords, c));
+              const y = Math.min(CANVAS_SIZE, decodeU12(coords, c + 2));
               const w = hasPointWidths
                 ? decodeWidthRatioChar(coords[c + 4], size)
                 : size * 0.85;
@@ -707,17 +732,18 @@
       if (!obj || typeof obj !== 'object') return null;
 
       const decodedStrokes = [];
-      const rawStrokes = (obj.s || '').split(';').filter(Boolean);
+      const rawStrokes = (typeof obj.s === 'string' ? obj.s : '').split(';').filter(Boolean);
 
       for (const item of rawStrokes) {
+        if (decodedStrokes.length >= MAX_DECODED_STROKES) break;
         const [head, coords] = item.split(':');
         if (!head || !coords) continue;
         const tool = REV_TOOL_MAP[head[0]] || 'sumi';
-        const size = Number(head.slice(1)) || 13;
+        const size = clampBrushSize(head.slice(1));
         const pts = [];
-        for (let i = 0; i + 3 < coords.length; i += 4) {
-          const x = decodeU12(coords, i);
-          const y = decodeU12(coords, i + 2);
+        for (let i = 0; i + 3 < coords.length && pts.length < MAX_POINTS_PER_STROKE; i += 4) {
+          const x = Math.min(CANVAS_SIZE, decodeU12(coords, i));
+          const y = Math.min(CANVAS_SIZE, decodeU12(coords, i + 2));
           pts.push({ x, y, w: size * 0.85 });
         }
         if (pts.length > 0) {
@@ -731,11 +757,14 @@
         }
       }
 
+      const rawRot = Number(obj.r);
+      const safeRotation = [0, 90, 180, 270].includes(rawRot) ? rawRot : 0;
+
       return {
-        title: obj.t || '龍',
+        title: trimChars(typeof obj.t === 'string' ? obj.t : '', MAX_TITLE_CHARS) || '龍',
         pink: Boolean(obj.p),
-        rotation: Number(obj.r) || 0,
-        stampText: typeof obj.g === 'string' ? obj.g : '',
+        rotation: safeRotation,
+        stampText: trimChars(typeof obj.g === 'string' ? obj.g : '', MAX_STAMP_CHARS),
         stampStyle: obj.y === 'hakubun' ? 'hakubun' : 'shubun',
         signaturePos: obj.o === 'left' ? 'left' : 'right',
         strokes: decodedStrokes
@@ -994,4 +1023,5 @@
   exports.saveDraftToStorage = saveDraftToStorage;
   exports.loadDraftFromStorage = loadDraftFromStorage;
   exports.clearDraftFromStorage = clearDraftFromStorage;
+  exports.isSafeImageDataUrl = isSafeImageDataUrl;
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.SumiMitate = window.SumiMitate || {}));

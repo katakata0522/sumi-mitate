@@ -1800,12 +1800,14 @@ html, body {
   padding: 12px;
   z-index: 50;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
 }
 
 .revelation-modal.open {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
 }
 
@@ -2462,4 +2464,22 @@ html, body {
   font-size: 0.7rem;
   line-height: 1.45;
   color: var(--text-muted);
+}
+
+button:focus-visible,
+input:focus-visible,
+label.file-upload-label:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timer-chip.danger,
+  .canvas-housing.charging,
+  .canvas-housing.charging .charge-aura-layer,
+  .canvas-housing.shake,
+  .slam-impact-flash.flash-bang,
+  .artwork-frame-unit.framed {
+    animation: none !important;
+  }
 }

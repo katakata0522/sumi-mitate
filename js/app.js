@@ -24,6 +24,7 @@
     saveDraftToStorage,
     loadDraftFromStorage,
     clearDraftFromStorage,
+    isSafeImageDataUrl,
     buildSplineSegments,
     SoundEngine,
     SplatEngine,
@@ -406,10 +407,15 @@
     }
 
     function syncModeSelectionUI() {
-      modeFreeBtn.classList.toggle('active', state.mode === 'free');
-      modeChallengeBtn.classList.toggle('active', state.mode === 'challenge');
+      const isFree = state.mode === 'free';
+      modeFreeBtn.classList.toggle('active', isFree);
+      modeFreeBtn.setAttribute('aria-selected', isFree ? 'true' : 'false');
+      modeChallengeBtn.classList.toggle('active', !isFree);
+      modeChallengeBtn.setAttribute('aria-selected', !isFree ? 'true' : 'false');
       idleModeCards.forEach((card) => {
-        card.classList.toggle('active', card.dataset.selectmode === state.mode);
+        const active = card.dataset.selectmode === state.mode;
+        card.classList.toggle('active', active);
+        card.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
     }
 
@@ -1066,7 +1072,7 @@
         const thumbWrap = document.createElement('div');
         thumbWrap.className = 'gallery-thumb-wrap';
         thumbWrap.title = 'タップしてこの作品を鑑賞・再共有';
-        if (item.thumb) {
+        if (item.thumb && isSafeImageDataUrl(item.thumb)) {
           const img = document.createElement('img');
           img.src = item.thumb;
           img.alt = item.title;
@@ -1547,15 +1553,39 @@
       return url.toString();
     }
 
+    function fallbackCopyText(text) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.top = '-9999px';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        return Boolean(copied);
+      } catch (_) {
+        return false;
+      }
+    }
+
     function copyTextToClipboard(text, successMsg) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(() => {
           showToast(successMsg);
         }).catch(() => {
-          showToast(successMsg);
+          if (fallbackCopyText(text)) {
+            showToast(successMsg);
+          } else {
+            showToast('コピーに失敗しました。ブラウザのアドレスバーから共有してください');
+          }
         });
-      } else {
+      } else if (fallbackCopyText(text)) {
         showToast(successMsg);
+      } else {
+        showToast('コピーに失敗しました。ブラウザのアドレスバーから共有してください');
       }
     }
 
@@ -1673,8 +1703,10 @@
       });
     }
 
+    soundToggleBtn.setAttribute('aria-pressed', state.soundEnabled ? 'true' : 'false');
     soundToggleBtn.addEventListener('click', () => {
       state.soundEnabled = !state.soundEnabled;
+      soundToggleBtn.setAttribute('aria-pressed', state.soundEnabled ? 'true' : 'false');
       if (soundIconUse) {
         soundIconUse.setAttribute('href', state.soundEnabled ? '#icon-volume-on' : '#icon-volume-off');
       }
@@ -2004,9 +2036,24 @@
 
     sigImageFileInput.addEventListener('change', (evt) => {
       const file = evt.target.files && evt.target.files[0];
+      evt.target.value = '';
       if (!file) return;
+      if (!file.type || !file.type.startsWith('image/')) {
+        showToast('画像ファイル（PNG / WebP / JPEG など）を選択してください');
+        return;
+      }
+      const maxBytes = 5 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        showToast('画像サイズは 5MB 以下にしてください');
+        return;
+      }
       const reader = new FileReader();
       reader.onload = (e) => {
+        const result = e.target && typeof e.target.result === 'string' ? e.target.result : '';
+        if (!result.startsWith('data:image/')) {
+          showToast('画像の読み込みに失敗しました');
+          return;
+        }
         const img = new Image();
         img.onload = () => {
           state.customSignImage = img;
@@ -2014,7 +2061,13 @@
           refreshSignaturePreviewsAndOverlay();
           showToast('サイン画像を読み込みました');
         };
-        img.src = e.target.result;
+        img.onerror = () => {
+          showToast('この画像ファイルは読み込めませんでした');
+        };
+        img.src = result;
+      };
+      reader.onerror = () => {
+        showToast('ファイルの読み込みに失敗しました');
       };
       reader.readAsDataURL(file);
     });
