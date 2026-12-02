@@ -9,7 +9,6 @@
     : exports;
 
   const CANVAS_SIZE = baseConfig.CANVAS_SIZE || 900;
-  const MAX_WHITE_INK_DISTANCE = baseConfig.MAX_WHITE_INK_DISTANCE || 7800;
   const mapNormalizedToCanvasPoint = baseConfig.mapNormalizedToCanvasPoint;
 
   /**
@@ -71,7 +70,6 @@
       zoomCellBtns,
       zoomToggleBtn,
       zoomBtnLabel,
-      whiteMiniFill,
       undoBtn,
       redoBtn,
       prevInkBtn,
@@ -111,33 +109,41 @@
       const isTitle = state.phase === 'idle';
       const isFramed = state.phase === 'showcase';
       const isDrawing = state.phase === 'drawing';
+      const isMobile = window.innerWidth <= 640;
       let maxW = rect.width;
       let maxH = rect.height;
-      let capSize = isFramed ? 470 : 660;
+      let capSize = isFramed ? (isMobile ? 430 : 480) : 660;
 
       if (isTitle) {
         const titlePanel = dom.titleEditorialPanel;
         const isDesktop = window.innerWidth >= 860;
-        const measuredPanelH = titlePanel ? Math.ceil(titlePanel.getBoundingClientRect().height) : 108;
-        const panelH = Math.max(96, measuredPanelH);
-        maxW = rect.width - (isDesktop ? 32 : 8);
-        maxH = rect.height - panelH - (isDesktop ? 34 : 24);
-        capSize = isDesktop ? 590 : 420;
+        const measuredPanelH = titlePanel ? Math.ceil(titlePanel.getBoundingClientRect().height) : 124;
+        const panelH = Math.max(108, measuredPanelH);
+        maxW = rect.width - (isDesktop ? 32 : 6);
+        maxH = rect.height - panelH - (isDesktop ? 30 : 18);
+        capSize = isDesktop ? 590 : 430;
       } else if (isDrawing) {
         const stageBarH = dom.paperStageBar && !dom.paperStageBar.classList.contains('hidden')
-          ? Math.max(32, Math.ceil(dom.paperStageBar.getBoundingClientRect().height)) + 10
-          : 44;
-        maxW = rect.width - 8;
-        maxH = rect.height - stageBarH - 6;
+          ? Math.max(30, Math.ceil(dom.paperStageBar.getBoundingClientRect().height)) + (isMobile ? 6 : 10)
+          : 40;
+        maxW = rect.width - (isMobile ? 4 : 8);
+        maxH = rect.height - stageBarH - (isMobile ? 2 : 6);
       } else {
-        const frameWidthOverhead = 58;
-        const frameHeightOverhead = 108;
+        const frameWidthOverhead = isMobile ? 34 : 52;
+        const frameHeightOverhead = isMobile ? 76 : 96;
         maxW = rect.width - frameWidthOverhead;
         maxH = rect.height - frameHeightOverhead;
       }
 
-      const squareSize = Math.floor(Math.max(168, Math.min(maxW, maxH, capSize)));
-      const colW = window.innerWidth >= 860 ? Math.max(squareSize, 520) : squareSize;
+      const isShortLandscape = window.innerHeight <= 540;
+      const minSquare = isShortLandscape ? 116 : (window.innerWidth <= 360 ? 152 : 168);
+      if (isShortLandscape) {
+        capSize = Math.min(capSize, isFramed ? 280 : 340);
+      }
+      const squareSize = Math.floor(Math.max(minSquare, Math.min(maxW, maxH, capSize)));
+      const availColMax = Math.max(squareSize, Math.floor(rect.width));
+      const minComfortCol = window.innerWidth >= 560 ? 520 : availColMax;
+      const colW = Math.min(availColMax, Math.max(squareSize, minComfortCol));
 
       if (squareSize !== lastAppliedSquareSize) {
         lastAppliedSquareSize = squareSize;
@@ -164,22 +170,16 @@
       ro.observe(arenaMiddle);
     }
     window.addEventListener('resize', scheduleFitCanvas);
+    window.addEventListener('orientationchange', scheduleFitCanvas);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', scheduleFitCanvas);
+    }
 
-    // Inline White Ink Meter UI (no floating canvas-covering overlay)
+    // White correction ink is unlimited (no gauge friction)
     function updateWhiteCylinderUI() {
-      const pct = Math.max(0, Math.min(100, state.whiteRemaining));
-      if (whiteMiniFill) {
-        whiteMiniFill.style.width = `${pct}%`;
-        whiteMiniFill.classList.remove('warning', 'danger');
-      }
+      state.whiteRemaining = 100;
       if (dom.toolWhiteBtn) {
-        dom.toolWhiteBtn.setAttribute('aria-label', `白修正 残量${Math.ceil(pct)}%`);
-      }
-
-      if (pct <= 0) {
-        if (whiteMiniFill) whiteMiniFill.classList.add('danger');
-      } else if (pct <= 25) {
-        if (whiteMiniFill) whiteMiniFill.classList.add('warning');
+        dom.toolWhiteBtn.setAttribute('aria-label', '白修正（回数無制限）');
       }
     }
 
@@ -216,6 +216,7 @@
         state.zoomScale = 1.0;
         canvasZoomStage.style.transform = 'scale(1) translate(0%, 0%)';
         zoomNavOverlay.classList.remove('visible', 'drawing-active');
+        canvasHousing.classList.remove('zoom-open');
         if (zoomToggleBtn) zoomToggleBtn.classList.remove('active-toggle');
         if (zoomBtnLabel) zoomBtnLabel.textContent = '拡大';
         state.zoomDragMode = false;
@@ -227,6 +228,7 @@
       const s = Math.max(1.15, Math.min(3.5, state.zoomScale));
       state.zoomScale = s;
       zoomNavOverlay.classList.add('visible');
+      canvasHousing.classList.add('zoom-open');
       if (zoomToggleBtn) zoomToggleBtn.classList.add('active-toggle');
       if (zoomBtnLabel) zoomBtnLabel.textContent = `${s.toFixed(1)}x`;
 
@@ -247,7 +249,15 @@
       state.rotation = [0, 90, 180, 270].includes(norm) ? norm : 0;
 
       canvasRotateStage.style.transform = `rotate(${state.rotation}deg)`;
-      if (rotateBtnLabel) rotateBtnLabel.textContent = `${state.rotation}°`;
+      if (rotateBtnLabel) {
+        if (state.rotation === 0) {
+          rotateBtnLabel.textContent = '';
+          rotateBtnLabel.classList.add('hidden');
+        } else {
+          rotateBtnLabel.textContent = `${state.rotation}°`;
+          rotateBtnLabel.classList.remove('hidden');
+        }
+      }
       if (rotationIndicatorLabel) rotationIndicatorLabel.textContent = `${state.rotation}°`;
       if (rotationIndicatorPill) {
         rotationIndicatorPill.classList.toggle('visible', state.rotation !== 0 || showPulse);
@@ -364,6 +374,7 @@
       touchBrushCursor.classList.remove('active');
       canvasZoomStage.classList.remove('dragging-pan');
       zoomNavOverlay.classList.remove('drawing-active');
+      canvasHousing.classList.remove('is-drawing-stroke');
 
       const lastSpeed = state.currentStroke ? state.currentStroke.lastSpeed : 0;
       soundEngine.endBrushStroke(lastSpeed);
@@ -372,46 +383,7 @@
         const pts = state.currentStroke.points;
         const activeTool = state.currentStroke.tool;
 
-        if (
-          activeTool !== 'white' &&
-          activeTool !== 'eraser' &&
-          pts.length >= 2 &&
-          state.currentStroke.lastSpeed > 3.2
-        ) {
-          const pLast = pts[pts.length - 1];
-          const pPrev = pts[pts.length - 2];
-          const dx = pLast.x - pPrev.x;
-          const dy = pLast.y - pPrev.y;
-          const len = Math.hypot(dx, dy);
-          if (len > 0.8) {
-            const ux = dx / len;
-            const uy = dy / len;
-            const taperDist = Math.min(28, Math.max(4.5, state.currentStroke.lastSpeed * 1.15));
-            const midPt1 = {
-              x: pLast.x + ux * (taperDist * 0.36),
-              y: pLast.y + uy * (taperDist * 0.36),
-              w: Math.max(1.1, pLast.w * 0.56)
-            };
-            const midPt2 = {
-              x: pLast.x + ux * (taperDist * 0.72),
-              y: pLast.y + uy * (taperDist * 0.72),
-              w: Math.max(0.7, pLast.w * 0.25)
-            };
-            const tipPt = {
-              x: pLast.x + ux * taperDist,
-              y: pLast.y + uy * taperDist,
-              w: Math.max(0.45, pLast.w * 0.08)
-            };
-            pts.push(midPt1);
-            brushEngine.renderLiveSplineStep(pts, activeTool);
-            pts.push(midPt2);
-            brushEngine.renderLiveSplineStep(pts, activeTool);
-            pts.push(tipPt);
-            brushEngine.renderLiveSplineStep(pts, activeTool);
-          }
-        }
-
-        brushEngine.renderLiveSplineTail(pts, activeTool);
+        brushEngine.renderLiveSplineTail(pts, activeTool, undefined, state.currentStroke.arcLen || 0);
 
         state.currentStroke.whiteAfter = state.whiteRemaining;
         state.strokes.push(state.currentStroke);
@@ -449,15 +421,12 @@
 
       const rect = getHousingRect(true);
 
-      // 2-finger pinch & pan: cancel accidental 1-finger start dot & refund white ink
+      // 2-finger pinch & pan: cancel accidental 1-finger start dot
       if (state.activeTouchPointers.size >= 2) {
         if (state.isPointerDown) {
           soundEngine.stopBrushNodesImmediate();
-          if (state.currentStroke && typeof state.currentStroke.whiteBefore === 'number') {
-            state.whiteRemaining = state.currentStroke.whiteBefore;
-            updateWhiteCylinderUI();
-          }
           zoomNavOverlay.classList.remove('drawing-active');
+          canvasHousing.classList.remove('is-drawing-stroke');
           state.currentStroke = null;
           state.isPointerDown = false;
           redrawAllStrokes();
@@ -493,11 +462,6 @@
         return;
       }
 
-      if (state.tool === 'white' && state.whiteRemaining <= 0) {
-        showToast('修正液が空です（他の筆に切り替えるか1画戻してください）');
-        return;
-      }
-
       evt.preventDefault();
       try {
         drawCanvas.setPointerCapture(evt.pointerId);
@@ -507,29 +471,24 @@
       state.activePointerId = evt.pointerId;
       state.redoStack = [];
       zoomNavOverlay.classList.add('drawing-active');
+      canvasHousing.classList.add('is-drawing-stroke');
 
-      const whiteBefore = state.whiteRemaining;
       const pt = getCanvasPoint(evt, rect);
       const startPoint = { x: pt.x, y: pt.y, w: state.brushSize };
-
-      if (state.tool === 'white') {
-        const tapCost = Math.max(0.02, (state.brushSize / 13) * 0.11);
-        state.whiteRemaining = Math.max(0, state.whiteRemaining - tapCost);
-        updateWhiteCylinderUI();
-      }
 
       state.currentStroke = {
         tool: state.tool,
         size: state.brushSize,
         points: [startPoint],
-        whiteBefore,
-        whiteAfter: state.whiteRemaining,
-        lastSpeed: 0
+        whiteBefore: 100,
+        whiteAfter: 100,
+        lastSpeed: 0,
+        arcLen: 0
       };
 
       soundEngine.startBrushStroke(state.tool, state.brushSize);
       updateTouchCursorOverlay(evt, rect);
-      brushEngine.renderLiveSplineStep(state.currentStroke.points, state.tool);
+      brushEngine.renderLiveSplineStep(state.currentStroke.points, state.tool, undefined, 0);
       updateUndoRedoButtons();
     }
 
@@ -628,51 +587,16 @@
         if (dist < 1.8) continue;
 
         state.currentStroke.lastSpeed = dist;
+        state.currentStroke.arcLen = (state.currentStroke.arcLen || 0) + dist;
         if (i === sampleEvents.length - 1) {
           soundEngine.updateBrushStroke(dist, state.currentStroke.size, state.currentStroke.tool);
         }
 
-        const speedFactor = Math.max(0.36, Math.min(1.26, 1.2 - dist * 0.014));
-        const rawTargetW = Math.max(1.8, state.currentStroke.size * speedFactor);
-        const prevW = typeof prev.w === 'number' ? prev.w : state.currentStroke.size;
-        const dynamicW = Math.max(1.6, prevW * 0.62 + rawTargetW * 0.38);
-
-        if (state.currentStroke.tool === 'white') {
-          if (state.whiteRemaining <= 0) {
-            finalizeCurrentStroke();
-            showToast('修正液が尽きました');
-            return;
-          }
-
-          const thicknessMultiplier = Math.max(0.15, state.currentStroke.size / 13);
-          const neededPct = (dist / MAX_WHITE_INK_DISTANCE) * 100 * thicknessMultiplier;
-
-          if (neededPct >= state.whiteRemaining) {
-            const ratio = state.whiteRemaining / neededPct;
-            const clampX = prev.x + (pt.x - prev.x) * ratio;
-            const clampY = prev.y + (pt.y - prev.y) * ratio;
-            const endPt = { x: clampX, y: clampY, w: dynamicW * 0.55 };
-
-            pts.push(endPt);
-            brushEngine.renderLiveSplineStep(pts, 'white');
-            brushEngine.renderLiveSplineTail(pts, 'white');
-
-            state.whiteRemaining = 0;
-            state.currentStroke.whiteAfter = 0;
-            updateWhiteCylinderUI();
-            finalizeCurrentStroke();
-            showToast('修正液を使いきりました');
-            return;
-          } else {
-            state.whiteRemaining = Math.max(0, state.whiteRemaining - neededPct);
-            state.currentStroke.whiteAfter = state.whiteRemaining;
-            updateWhiteCylinderUI();
-          }
-        }
-
+        // Steady brush width matching chosen size (zero automatic speed-thickness noise)
+        const dynamicW = state.currentStroke.size;
         const nextPt = { x: pt.x, y: pt.y, w: dynamicW };
         pts.push(nextPt);
-        brushEngine.renderLiveSplineStep(pts, state.currentStroke.tool);
+        brushEngine.renderLiveSplineStep(pts, state.currentStroke.tool, undefined, state.currentStroke.arcLen);
       }
     }
 
@@ -722,7 +646,7 @@
       if (state.phase !== 'drawing' || state.strokes.length === 0) return;
       const popped = state.strokes.pop();
       state.redoStack.push(popped);
-      state.whiteRemaining = popped.whiteBefore;
+      state.whiteRemaining = 100;
       updateWhiteCylinderUI();
       redrawAllStrokes();
       updateUndoRedoButtons();
@@ -733,7 +657,7 @@
       if (state.phase !== 'drawing' || state.redoStack.length === 0) return;
       const restored = state.redoStack.pop();
       state.strokes.push(restored);
-      state.whiteRemaining = restored.whiteAfter;
+      state.whiteRemaining = 100;
       updateWhiteCylinderUI();
       brushEngine.renderWholeStroke(restored);
       brushEngine.syncCommittedFromDrawCanvas(state.strokes.length);

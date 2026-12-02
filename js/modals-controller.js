@@ -38,7 +38,10 @@
     } = deps;
 
     const {
+      splatCanvas,
+      drawCanvas,
       revelationModal,
+      revealPreviewImg,
       artworkTitleInput,
       quizAuthorHintInput,
       challengeLockNotice,
@@ -46,6 +49,11 @@
       confirmRevealBtn,
       openRevealBtn,
       editStampShowcaseBtn,
+
+      signatureModal,
+      closeSignatureModalBtn,
+      confirmSignatureBtn,
+      showcaseTitleInput,
 
       sigTabBtns,
       sigPosBtns,
@@ -258,7 +266,7 @@
     function renderGalleryModalList() {
       if (!galleryGrid) return;
       updateGalleryCountBadge();
-      galleryGrid.innerHTML = '';
+      galleryGrid.replaceChildren();
 
       if (activeGalleryTab === 'samples') {
         const intro = document.createElement('div');
@@ -402,9 +410,34 @@
       galleryModal.classList.add('open');
     }
 
-    // ==================== Revelation & Signature Modal ====================
-    function openRevelationAndSignatureModal() {
+    // ==================== Revelation (Preview + Title) & Post-Framing Signature Modal ====================
+    function buildRevealPreviewDataUrl() {
+      try {
+        if (!splatCanvas || !drawCanvas) return '';
+        const size = 360;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        ctx.save();
+        ctx.translate(size * 0.5, size * 0.5);
+        ctx.rotate(((state.rotation || 0) * Math.PI) / 180);
+        ctx.drawImage(splatCanvas, -size * 0.5, -size * 0.5, size, size);
+        ctx.drawImage(drawCanvas, -size * 0.5, -size * 0.5, size, size);
+        ctx.restore();
+        return c.toDataURL('image/jpeg', 0.9);
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function openRevelationModal() {
       finalizeCurrentStroke();
+      if (revealPreviewImg) {
+        const previewUrl = buildRevealPreviewDataUrl();
+        if (previewUrl) revealPreviewImg.src = previewUrl;
+      }
+
       const isChallengeLocked = state.mode === 'challenge';
       if (isChallengeLocked) {
         artworkTitleInput.value = state.challengeWord;
@@ -413,20 +446,25 @@
       } else {
         artworkTitleInput.readOnly = false;
         if (challengeLockNotice) challengeLockNotice.classList.add('hidden');
-        if (state.phase === 'showcase' && state.artworkTitle) {
-          artworkTitleInput.value = state.artworkTitle;
-        }
       }
 
-      if (quizAuthorHintInput) {
-        quizAuthorHintInput.value = state.quizAuthorHint || '';
-      }
-
-      refreshSignaturePreviewsAndOverlay();
       revelationModal.classList.add('open');
       const isTouchRecent = performance.now() - state.lastTouchTime < 1200;
-      if (!isTouchRecent && state.phase === 'drawing' && !isChallengeLocked) {
+      if (!isTouchRecent && !isChallengeLocked) {
         setTimeout(() => artworkTitleInput.focus(), 80);
+      }
+    }
+
+    function openSignatureModal() {
+      if (state.isRecordingVideo) return;
+      const isChallengeLocked = state.mode === 'challenge';
+      if (showcaseTitleInput) {
+        showcaseTitleInput.value = isChallengeLocked ? state.challengeWord : (state.artworkTitle || '');
+        showcaseTitleInput.readOnly = isChallengeLocked;
+      }
+      refreshSignaturePreviewsAndOverlay();
+      if (signatureModal) {
+        signatureModal.classList.add('open');
       }
     }
 
@@ -457,6 +495,7 @@
     function hasAnyModalOpen() {
       return Boolean(
         revelationModal.classList.contains('open') ||
+        (signatureModal && signatureModal.classList.contains('open')) ||
         galleryModal.classList.contains('open') ||
         confirmActionModal.classList.contains('open') ||
         (shareActionModal && shareActionModal.classList.contains('open')) ||
@@ -468,6 +507,7 @@
     function closeAllModals() {
       pendingConfirmCallback = null;
       revelationModal.classList.remove('open');
+      if (signatureModal) signatureModal.classList.remove('open');
       galleryModal.classList.remove('open');
       confirmActionModal.classList.remove('open');
       if (shareActionModal) shareActionModal.classList.remove('open');
@@ -510,6 +550,9 @@
     if (openShareModalBtn && shareActionModal) {
       openShareModalBtn.addEventListener('click', () => {
         if (state.isRecordingVideo) return;
+        if (quizAuthorHintInput) {
+          quizAuthorHintInput.value = state.quizAuthorHint || '';
+        }
         if (shareCustomSigNotice) {
           shareCustomSigNotice.classList.toggle('hidden', state.signatureMode !== 'image' || !state.customSignImage);
         }
@@ -539,7 +582,7 @@
       saveViaShareBtn.addEventListener('click', () => exporter.shareCanvasForPhotoSave(activeSaveKind));
     }
 
-    [galleryModal, shareActionModal, saveActionModal, helpGuideModal, confirmActionModal].forEach((modalEl) => {
+    [galleryModal, signatureModal, shareActionModal, saveActionModal, helpGuideModal, confirmActionModal].forEach((modalEl) => {
       if (!modalEl) return;
       modalEl.addEventListener('click', (evt) => {
         if (evt.target === modalEl) {
@@ -578,12 +621,15 @@
       saveSignaturePrefsToStorage(state);
     });
 
+    const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+    const MAX_UPLOAD_IMAGE_DIM = 4096;
+
     sigImageFileInput.addEventListener('change', (evt) => {
       const file = evt.target.files && evt.target.files[0];
       evt.target.value = '';
       if (!file) return;
-      if (!file.type || !file.type.startsWith('image/')) {
-        showToast('画像ファイル（PNG / WebP / JPEG など）を選択してください');
+      if (!file.type || !ALLOWED_IMAGE_MIMES.has(file.type.toLowerCase())) {
+        showToast('PNG / JPEG / WebP / GIF の画像ファイルを選択してください');
         return;
       }
       if (file.size > 5 * 1024 * 1024) {
@@ -593,12 +639,19 @@
       const reader = new FileReader();
       reader.onload = (e) => {
         const result = e.target && typeof e.target.result === 'string' ? e.target.result : '';
-        if (!result.startsWith('data:image/')) {
-          showToast('画像の読み込みに失敗しました');
+        if (!isSafeImageDataUrl(result)) {
+          showToast('安全なラスター画像形式（PNG / JPEG / WebP / GIF）のみ読み込めます');
           return;
         }
         const img = new Image();
         img.onload = () => {
+          if (
+            !img.naturalWidth || !img.naturalHeight ||
+            img.naturalWidth > MAX_UPLOAD_IMAGE_DIM || img.naturalHeight > MAX_UPLOAD_IMAGE_DIM
+          ) {
+            showToast('画像解像度は 4096×4096px 以下にしてください');
+            return;
+          }
           state.customSignImage = img;
           setSignatureModeUI('image', true);
           refreshSignaturePreviewsAndOverlay();
@@ -621,24 +674,26 @@
       saveSignaturePrefsToStorage(state);
     });
 
-    openRevealBtn.addEventListener('click', openRevelationAndSignatureModal);
-    editStampShowcaseBtn.addEventListener('click', openRevelationAndSignatureModal);
+    openRevealBtn.addEventListener('click', openRevelationModal);
+    editStampShowcaseBtn.addEventListener('click', openSignatureModal);
     cancelRevealBtn.addEventListener('click', () => revelationModal.classList.remove('open'));
+    if (closeSignatureModalBtn && signatureModal) {
+      closeSignatureModalBtn.addEventListener('click', () => signatureModal.classList.remove('open'));
+    }
 
     confirmRevealBtn.addEventListener('click', () => {
-      if (quizAuthorHintInput) {
-        state.quizAuthorHint = (quizAuthorHintInput.value || '').trim().slice(0, 18);
-      }
-      if (state.phase === 'showcase') {
-        revelationModal.classList.remove('open');
+      onConfirmReveal(artworkTitleInput.value);
+    });
+
+    if (confirmSignatureBtn) {
+      confirmSignatureBtn.addEventListener('click', () => {
+        if (signatureModal) signatureModal.classList.remove('open');
         const cleanTitle = state.mode === 'challenge'
           ? state.challengeWord
-          : ((artworkTitleInput.value || '').trim() || state.artworkTitle || '龍');
+          : (((showcaseTitleInput ? showcaseTitleInput.value : '') || '').trim() || state.artworkTitle || '龍');
         onUpdateShowcaseStamp(cleanTitle);
-      } else {
-        onConfirmReveal(artworkTitleInput.value);
-      }
-    });
+      });
+    }
 
     artworkTitleInput.addEventListener('keydown', (evt) => {
       if (evt.key === 'Enter') {
@@ -649,13 +704,24 @@
       }
     });
 
-    if (quizAuthorHintInput) {
-      quizAuthorHintInput.addEventListener('keydown', (evt) => {
-        if (evt.key === 'Enter') {
+    if (showcaseTitleInput) {
+      showcaseTitleInput.addEventListener('keydown', (evt) => {
+        if (evt.key === 'Enter' && confirmSignatureBtn) {
           evt.preventDefault();
-          confirmRevealBtn.click();
-        } else if (evt.key === 'Escape') {
-          revelationModal.classList.remove('open');
+          confirmSignatureBtn.click();
+        } else if (evt.key === 'Escape' && signatureModal) {
+          signatureModal.classList.remove('open');
+        }
+      });
+    }
+
+    if (quizAuthorHintInput) {
+      quizAuthorHintInput.addEventListener('input', () => {
+        state.quizAuthorHint = (quizAuthorHintInput.value || '').trim().slice(0, 18);
+      });
+      quizAuthorHintInput.addEventListener('keydown', (evt) => {
+        if (evt.key === 'Escape' && shareActionModal) {
+          shareActionModal.classList.remove('open');
         }
       });
     }
@@ -668,7 +734,8 @@
       requestConfirmIfDrawing,
       updateGalleryCountBadge,
       openGalleryModal,
-      openRevelationAndSignatureModal,
+      openRevelationModal,
+      openSignatureModal,
       saveCurrentArtworkToGallery,
       hasAnyModalOpen,
       closeAllModals,

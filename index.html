@@ -13,12 +13,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@500;700;900&family=Shippori+Mincho:wght@600;800&family=Yuji+Syuku&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./css/styles.css?v=20261201d" />
+  <link rel="stylesheet" href="./css/styles.css?v=20261201j" />
 </head>
 <body>
   <!-- インラインSVGアイコンスプライト（OS絵文字を排除し世界観を統一） -->
-  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden;">
+  <svg aria-hidden="true" class="svg-icon-sprite">
     <defs>
+      <symbol id="icon-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3.5 10.8L12 3.8l8.5 7" />
+        <path d="M6 9.2V19.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.2" />
+        <path d="M10 20.5v-5.5h4v5.5" />
+      </symbol>
       <symbol id="icon-gallery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 10L12 4l9 6" />
         <path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" />
@@ -149,8 +154,8 @@
         </div>
 
         <div class="hud-left-cluster">
-          <button type="button" class="icon-btn home-seal-btn" id="backToTitleBtn" title="タイトル画面へ戻る" aria-label="タイトル画面へ戻る">
-            <span class="home-seal-dot" aria-hidden="true">見</span>
+          <button type="button" class="icon-btn icon-only-chip home-mono-btn" id="backToTitleBtn" title="タイトル画面へ戻る" aria-label="タイトル画面へ戻る">
+            <svg class="ui-icon home-icon" aria-hidden="true"><use href="#icon-home"></use></svg>
           </button>
           <div class="hud-pill-group" role="tablist" aria-label="ゲームモード選択">
             <button type="button" class="mode-btn active" id="modeFreeBtn">自由</button>
@@ -179,8 +184,8 @@
       <div class="center-prompt-badge hidden" id="promptBadge">
         <span class="prompt-label" id="promptLabel">お題</span>
         <span class="prompt-word" id="promptWord">龍</span>
-        <button type="button" class="pass-word-btn" id="passChallengeBtn" title="残り時間を30秒消費して別のお題に変更" style="display:none;">パス -30s</button>
-        <span class="timer-chip" id="timerChip" style="display:none;">5:00</span>
+        <button type="button" class="pass-word-btn is-hidden-init" id="passChallengeBtn" title="残り時間を30秒消費して別のお題に変更">パス -30s</button>
+        <span class="timer-chip is-hidden-init" id="timerChip">5:00</span>
       </div>
     </header>
 
@@ -196,16 +201,12 @@
         </div>
 
         <div class="paper-stage-right">
-          <button type="button" class="stage-chip-btn" id="rotateCanvasBtn" title="和紙を90度回転して別の見立て角度を探る">
+          <button type="button" class="stage-chip-btn" id="rotateCanvasBtn" title="和紙を90度回転して別の見立て角度を探る（ショートカット: R）">
             <svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate"></use></svg>
             <span>回転</span>
-            <span class="stage-chip-val" id="rotateBtnLabel">0°</span>
+            <span class="stage-chip-val hidden" id="rotateBtnLabel"></span>
           </button>
-          <button type="button" class="stage-chip-btn" id="zoomToggleBtn" title="2倍ズーム（2本指ピンチで無段階拡大）で細部を描き込む">
-            <svg class="ui-icon" aria-hidden="true"><use href="#icon-zoom"></use></svg>
-            <span id="zoomBtnLabel">拡大</span>
-          </button>
-          <button type="button" class="stage-chip-btn" id="compareDrawBtn" title="押している間、自分の線を透かして元の墨を確認">
+          <button type="button" class="stage-chip-btn" id="compareDrawBtn" title="押している間、自分の線を透かして元の墨を確認（長押し / Space）">
             <svg class="ui-icon" aria-hidden="true"><use href="#icon-eye"></use></svg>
             <span>元の墨</span>
           </button>
@@ -309,6 +310,12 @@
               <div class="idle-seed-notice hidden" id="idleSeedNotice">挑戦状の墨 セット完了</div>
             </div>
 
+            <!-- 作画時の右下ズーム操作チップ（画面外へ邪魔せず直感配置） -->
+            <button type="button" class="canvas-zoom-corner-btn" id="zoomToggleBtn" title="2倍ズームで細部を描き込む（2本指ピンチ・ホイール対応）" aria-label="キャンバスを拡大">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-zoom"></use></svg>
+              <span id="zoomBtnLabel">拡大</span>
+            </button>
+
             <!-- 任意設定の落款印・透過サインオーバーレイ（常に額装の正位置で右下/左下に配置） -->
             <div class="signature-overlay-box pos-right" id="signatureOverlayBox">
               <canvas id="signatureOverlayCanvas" width="220" height="220"></canvas>
@@ -338,6 +345,7 @@
           <button type="button" class="idle-mode-card" data-selectmode="daily" aria-pressed="false">今日の一墨</button>
           <button type="button" class="idle-mode-card" data-selectmode="challenge" aria-pressed="false">お題5分</button>
         </div>
+        <p class="title-gesture-cue">長押しで飛沫の勢い変化 · 和紙スワイプで方向指定</p>
       </section>
 
       <!-- 美術館壁面キャプション（使用画材と墨番号を素のタイポグラフィで配置） -->
@@ -367,10 +375,9 @@
               <span class="tool-dot gold"></span>
               <span>金泥</span>
             </button>
-            <button type="button" class="tool-btn tool-white-btn" id="toolWhiteBtn" title="最初の墨を削り、白目やハイライトを入れられる修正液（太さ比例でゲージ消費）">
+            <button type="button" class="tool-btn" id="toolWhiteBtn" title="元の墨を白く削り、白目やハイライトを入れられる白修正筆（回数無制限）">
               <span class="tool-dot white"></span>
               <span>白修正</span>
-              <span class="white-mini-meter" aria-hidden="true"><span class="white-mini-fill" id="whiteMiniFill"></span></span>
             </button>
             <button type="button" class="tool-btn" id="toolEraserBtn" title="最初の墨は消さずに、自分が後から描いた線だけを消す">
               <svg class="ui-icon" aria-hidden="true"><use href="#icon-eraser"></use></svg>
@@ -381,10 +388,10 @@
           <!-- 2段目：筆の太さ・戻る進む ＆ 主役クライマックスボタン「見えた！」 -->
           <div class="dock-action-row">
             <div class="size-selector" aria-label="筆の太さ">
-              <button type="button" class="size-btn" data-size="3" title="極細筆（瞳・牙・細部用）"><span style="width:4px;height:4px;"></span></button>
-              <button type="button" class="size-btn" data-size="6" title="細筆"><span style="width:7.5px;height:7.5px;"></span></button>
-              <button type="button" class="size-btn active" data-size="13" title="中筆"><span style="width:12px;height:12px;"></span></button>
-              <button type="button" class="size-btn" data-size="26" title="太筆"><span style="width:17.5px;height:17.5px;"></span></button>
+              <button type="button" class="size-btn" data-size="3" title="極細筆（瞳・牙・細部用）"><span class="size-dot-xs"></span></button>
+              <button type="button" class="size-btn" data-size="6" title="細筆"><span class="size-dot-sm"></span></button>
+              <button type="button" class="size-btn active" data-size="13" title="中筆"><span class="size-dot-md"></span></button>
+              <button type="button" class="size-btn" data-size="26" title="太筆"><span class="size-dot-lg"></span></button>
             </div>
 
             <div class="tool-group history-group">
@@ -424,28 +431,24 @@
             </div>
           </div>
 
-          <!-- 1段目：鑑賞ツールバー（均等4列） -->
-          <div class="showcase-viewer-bar">
+          <!-- 上段：控えめな補助バー（元の墨比較・額装後の落款/題名編集） -->
+          <div class="showcase-utility-strip">
+            <button type="button" class="utility-ghost-btn" id="compareShowcaseBtn" title="押している間、元の墨だけを表示（Spaceキー対応）">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-eye"></use></svg>
+              <span>元の墨と見比べる</span>
+            </button>
+            <button type="button" class="utility-ghost-btn" id="editStampShowcaseBtn" title="完成作品に落款印・サインを添える／題名を修正">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-seal"></use></svg>
+              <span>落款・サイン</span>
+            </button>
+          </div>
+
+          <!-- 下段：主要4アクション（再生・クイズ共有・作品保存・新たな墨へ） -->
+          <div class="showcase-primary-row" id="showcasePrimaryRow">
             <button type="button" class="sub-pill-btn" id="replayTimelapseBtn" title="筆運びのタイムラプスをもう一度再生">
               <svg class="ui-icon" aria-hidden="true"><use href="#icon-play"></use></svg>
               <span>再生</span>
             </button>
-            <button type="button" class="sub-pill-btn" id="compareShowcaseBtn" title="押している間、元の墨だけを表示">
-              <svg class="ui-icon" aria-hidden="true"><use href="#icon-eye"></use></svg>
-              <span>元の墨</span>
-            </button>
-            <button type="button" class="sub-pill-btn" id="rotateShowcaseBtn" title="額装の向きを90度回転">
-              <svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate"></use></svg>
-              <span>回転</span>
-            </button>
-            <button type="button" class="sub-pill-btn gold-accent" id="editStampShowcaseBtn" title="題名や落款印・サインを変更">
-              <svg class="ui-icon" aria-hidden="true"><use href="#icon-seal"></use></svg>
-              <span>落款</span>
-            </button>
-          </div>
-
-          <!-- 2段目：主要アクション（3ボタンに集約しスマホ360pxでも余裕ある動線） -->
-          <div class="showcase-primary-row" id="showcasePrimaryRow">
             <button type="button" class="sub-pill-btn gold-accent" id="openShareModalBtn">
               <svg class="ui-icon" aria-hidden="true"><use href="#icon-share"></use></svg>
               <span>クイズ共有</span>
@@ -461,9 +464,12 @@
     </footer>
   </main>
 
-  <!-- 命名＆落款・サイン設定モーダル -->
+  <!-- 命名モーダル（自分の絵を確認しながら軽快に命名・落款やヒントは額装後に任意設定） -->
   <div class="revelation-modal" id="revelationModal" role="dialog" aria-modal="true" aria-labelledby="revelationLeadText">
-    <div class="revelation-box">
+    <div class="revelation-box reveal-clean-box">
+      <div class="reveal-preview-frame">
+        <img id="revealPreviewImg" alt="描いた作品のプレビュー" />
+      </div>
       <p class="revelation-lead" id="revelationLeadText">「バーンってやったらさ、見えたんよ。</p>
       <div class="revelation-input-wrap">
         <input
@@ -477,16 +483,34 @@
         <span class="revelation-suffix">が。」</span>
       </div>
       <p class="challenge-lock-notice hidden" id="challengeLockNotice">お題5分モードのため、題名は固定されています</p>
+      <p class="reveal-post-note">※ 落款印・サインやクイズ用ヒントは、額装後にいつでも添えられます</p>
 
-      <!-- 任意：クイズ出題用ひとことヒント -->
+      <div class="revelation-btns">
+        <button type="button" class="sub-pill-btn modal-btn-pad" id="cancelRevealBtn">戻る</button>
+        <button type="button" class="finish-cta-btn modal-cta-pad" id="confirmRevealBtn">額装する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 額装後：落款印・透過サイン・題名編集モーダル -->
+  <div class="revelation-modal" id="signatureModal" role="dialog" aria-modal="true" aria-labelledby="signatureModalTitle">
+    <div class="revelation-box action-sheet-box">
+      <div class="gallery-modal-header">
+        <h2 class="gallery-modal-title" id="signatureModalTitle">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-seal"></use></svg>
+          <span>落款印・サインと題名</span>
+        </h2>
+        <button type="button" class="sub-pill-btn modal-close-compact" id="closeSignatureModalBtn">閉じる</button>
+      </div>
+
       <div class="author-hint-row">
-        <label class="author-hint-label" for="quizAuthorHintInput">クイズ用ヒント（任意）</label>
+        <label class="author-hint-label" for="showcaseTitleInput">作品の題名</label>
         <input
           type="text"
-          class="sig-text-input author-hint-input"
-          id="quizAuthorHintInput"
-          maxlength="18"
-          placeholder="例：生き物 / 食べ物 / 伝説の鳥"
+          class="sig-text-input"
+          id="showcaseTitleInput"
+          maxlength="24"
+          placeholder="龍"
           autocomplete="off"
         />
       </div>
@@ -540,7 +564,7 @@
                 <svg class="ui-icon" aria-hidden="true"><use href="#icon-upload"></use></svg>
                 <span>透過PNG / サイン画像を選択</span>
               </label>
-              <input type="file" id="sigImageFileInput" accept="image/png,image/webp,image/svg+xml,image/gif,image/jpeg" style="display:none;" />
+              <input type="file" id="sigImageFileInput" class="sr-file-input" accept="image/png,image/webp,image/gif,image/jpeg" />
             </div>
             <div class="sig-inline-row">
               <button type="button" class="sig-mini-chip" id="sigAutoKnockoutBtn" title="白背景のサイン画像を自動で背景透過します">
@@ -556,13 +580,12 @@
       </div>
 
       <div class="revelation-btns">
-        <button type="button" class="sub-pill-btn" id="cancelRevealBtn" style="padding: 0 14px;">戻る</button>
-        <button type="button" class="finish-cta-btn" id="confirmRevealBtn" style="flex:0 1 auto;">魂を込めて額装する</button>
+        <button type="button" class="finish-cta-btn modal-cta-pad" id="confirmSignatureBtn">額装に反映する</button>
       </div>
     </div>
   </div>
 
-  <!-- クイズ出題・共有シートモーダル（初見でも違いが一目でわかる説明つき） -->
+  <!-- クイズ出題・共有シートモーダル（クイズ用ヒント任意入力つき・高圧縮URL対応） -->
   <div class="revelation-modal" id="shareActionModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
     <div class="revelation-box action-sheet-box">
       <div class="gallery-modal-header">
@@ -570,8 +593,22 @@
           <svg class="ui-icon" aria-hidden="true"><use href="#icon-share"></use></svg>
           <span>クイズ出題・共有</span>
         </h2>
-        <button type="button" class="sub-pill-btn" id="closeShareModalBtn" style="flex:0 0 auto;padding:0 12px;">閉じる</button>
+        <button type="button" class="sub-pill-btn modal-close-compact" id="closeShareModalBtn">閉じる</button>
       </div>
+
+      <!-- 任意：クイズ出題用ひとことヒント（共有時に自然に設定） -->
+      <div class="author-hint-row share-hint-row">
+        <label class="author-hint-label" for="quizAuthorHintInput">クイズ用ヒント（任意）</label>
+        <input
+          type="text"
+          class="sig-text-input author-hint-input"
+          id="quizAuthorHintInput"
+          maxlength="18"
+          placeholder="例：生き物 / 食べ物 / 伝説の鳥"
+          autocomplete="off"
+        />
+      </div>
+
       <div class="sheet-card-list">
         <button type="button" class="sheet-action-card primary-gold" id="shareQuizUrlBtn">
           <div class="sheet-card-head">
@@ -586,7 +623,7 @@
             <svg class="ui-icon" aria-hidden="true"><use href="#icon-share"></use></svg>
             <span>作品画像つきでSNS・LINEへ共有</span>
           </div>
-          <p class="sheet-card-desc">黄金額装された作品画像とクイズURLをスマホ共有シートまたはXへ送ります</p>
+          <p class="sheet-card-desc">額装された作品画像とクイズURLをスマホ共有シートまたはSNSへ送ります</p>
         </button>
 
         <button type="button" class="sheet-action-card" id="shareSameInkBtn">
@@ -610,7 +647,7 @@
           <svg class="ui-icon" aria-hidden="true"><use href="#icon-download"></use></svg>
           <span>作品を保存</span>
         </h2>
-        <button type="button" class="sub-pill-btn" id="closeSaveModalBtn" style="flex:0 0 auto;padding:0 12px;">閉じる</button>
+        <button type="button" class="sub-pill-btn modal-close-compact" id="closeSaveModalBtn">閉じる</button>
       </div>
 
       <div class="sig-tabs" role="tablist" aria-label="保存画像の形式">
@@ -661,7 +698,7 @@
           <span>墨見立の手引き</span>
           <span class="opt-pill">道具と遊び方</span>
         </h2>
-        <button type="button" class="sub-pill-btn" id="closeHelpBtn" style="flex:0 0 auto;padding:0 12px;">閉じる</button>
+        <button type="button" class="sub-pill-btn modal-close-compact" id="closeHelpBtn">閉じる</button>
       </div>
 
       <div class="help-scroll-body">
@@ -698,8 +735,8 @@
               <p>輝く金筆。完成時のタイムラプスで金粉が舞い降ります。</p>
             </div>
             <div class="help-item">
-              <div class="help-item-name"><span class="tool-dot white"></span>白修正（ボタン下ゲージ）</div>
-              <p>最初の墨を削ったり白目・光を入れられます。細い筆ほど長く描けます。</p>
+              <div class="help-item-name"><span class="tool-dot white"></span>白修正</div>
+              <p>最初の墨を削ったり白目・ハイライトを何度でも入れられます。</p>
             </div>
             <div class="help-item">
               <div class="help-item-name"><svg class="ui-icon" aria-hidden="true"><use href="#icon-eraser"></use></svg>線消し</div>
@@ -707,7 +744,7 @@
             </div>
             <div class="help-item">
               <div class="help-item-name"><svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate"></use></svg>回転・拡大・元の墨・仕掛け</div>
-              <p>和紙上のバーで90°回転・拡大・元の墨比較が可能。「仕掛け」から紅しぶき追加、発想ヒント、前の墨への復元、同じ墨URL共有が使えます。</p>
+              <p>和紙上で90°回転（Rキー）・元の墨比較（Space長押し）、和紙右下から拡大（ピンチ対応）。「仕掛け」から紅しぶき追加、発想ヒント、前の墨への復元、同じ墨URL共有が使えます。</p>
             </div>
           </div>
         </section>
@@ -723,7 +760,7 @@
           <svg class="ui-icon" aria-hidden="true"><use href="#icon-gallery"></use></svg>
           <span>画廊・作例</span>
         </h2>
-        <button type="button" class="sub-pill-btn" id="closeGalleryBtn" style="flex:0 0 auto;padding:0 12px;">閉じる</button>
+        <button type="button" class="sub-pill-btn modal-close-compact" id="closeGalleryBtn">閉じる</button>
       </div>
       <div class="sig-tabs" role="tablist" aria-label="画廊タブ">
         <button type="button" class="sig-tab-btn active" data-gallerytab="mine" aria-selected="true">マイ画廊</button>
@@ -738,8 +775,8 @@
     <div class="revelation-box confirm-modal-box">
       <p class="confirm-modal-text" id="confirmModalMessage">現在描いている途中の線を破棄して、新しい墨へ切り替えますか？</p>
       <div class="revelation-btns">
-        <button type="button" class="sub-pill-btn" id="confirmCancelBtn" style="padding: 0 16px;">キャンセル</button>
-        <button type="button" class="finish-cta-btn" id="confirmProceedBtn" style="flex:0 1 auto;">切り替える</button>
+        <button type="button" class="sub-pill-btn modal-btn-pad" id="confirmCancelBtn">キャンセル</button>
+        <button type="button" class="finish-cta-btn modal-cta-auto" id="confirmProceedBtn">切り替える</button>
       </div>
     </div>
   </div>
@@ -748,22 +785,15 @@
   <div class="toast-msg" id="toastMsg" role="status" aria-live="polite"></div>
 
   <!-- モジュールスクリプト群 -->
-  <script src="./js/config.js?v=20261201d"></script>
-  <script src="./js/samples.js?v=20261201d"></script>
-  <script src="./js/audio.js?v=20261201d"></script>
-  <script src="./js/splat-engine.js?v=20261201d"></script>
-  <script src="./js/brush-engine.js?v=20261201d"></script>
-  <script src="./js/signature-engine.js?v=20261201d"></script>
-  <script src="./js/exporter.js?v=20261201d"></script>
-  <script src="./js/canvas-controller.js?v=20261201d"></script>
-  <script src="./js/modals-controller.js?v=20261201d"></script>
-  <script src="./js/app.js?v=20261201d"></script>
-  <script>
-    window.addEventListener('DOMContentLoaded', () => {
-      if (window.SumiMitate && typeof window.SumiMitate.initSumiMitateApp === 'function') {
-        window.SumiMitate.initSumiMitateApp();
-      }
-    });
-  </script>
+  <script src="./js/config.js?v=20261201j"></script>
+  <script src="./js/samples.js?v=20261201j"></script>
+  <script src="./js/audio.js?v=20261201j"></script>
+  <script src="./js/splat-engine.js?v=20261201j"></script>
+  <script src="./js/brush-engine.js?v=20261201j"></script>
+  <script src="./js/signature-engine.js?v=20261201j"></script>
+  <script src="./js/exporter.js?v=20261201j"></script>
+  <script src="./js/canvas-controller.js?v=20261201j"></script>
+  <script src="./js/modals-controller.js?v=20261201j"></script>
+  <script src="./js/app.js?v=20261201j"></script>
 </body>
 </html>

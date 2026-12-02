@@ -367,20 +367,9 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
   }
   assert(foundEmojiFile === null, `Zero colorful OS emojis remain across index.html and all js/*.js files${foundEmojiFile ? ` (found in ${foundEmojiFile})` : ''}`);
 
-  // Guard: White ink capacity is 3x (7800px) and stampZoneGuide is removed from canvas
-  assert(config.MAX_WHITE_INK_DISTANCE === 7800, 'MAX_WHITE_INK_DISTANCE is expanded to 7800px (3x capacity)');
-
   const indexHtml = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
   assert(!indexHtml.includes('id="stampZoneGuide"'), 'stampZoneGuide (印:右) is completely removed from drawing canvas');
-
-  // Thickness proportionality verification
-  const multSize3 = Math.max(0.15, 3 / 13);
-  const multSize13 = Math.max(0.15, 13 / 13);
-  const multSize26 = Math.max(0.15, 26 / 13);
-  assert(
-    multSize3 < 0.25 && multSize13 === 1.0 && multSize26 === 2.0,
-    'White ink consumption is strictly proportional to brush size (size 3 is ~4.3x longer, size 26 consumes 2x)'
-  );
+  assert(!indexHtml.includes('id="whiteMiniFill"'), 'White correction ink gauge restriction is cleanly removed from UI');
 
   // 12. V6 Splatter-Matched Sumi/Usuzumi Brush Engine & Game-First UI Hierarchy
   const brushMod = require('../js/brush-engine.js');
@@ -446,8 +435,11 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
     indexHtml.includes('id="paperStageBar"') &&
     indexHtml.includes('id="extraToolsPopover"') &&
     indexHtml.includes('id="idleModePicker"') &&
-    indexHtml.includes('id="whiteMiniFill"'),
-    'Game-First UI includes separated paper stage bar, explanatory extra-tools popover, title mode cards, and inline white gauge'
+    indexHtml.includes('id="icon-home"') &&
+    indexHtml.includes('id="revealPreviewImg"') &&
+    indexHtml.includes('id="signatureModal"') &&
+    !indexHtml.includes('id="rotateShowcaseBtn"'),
+    'Phase 1 & 2 UI includes monochrome Home icon, reveal artwork preview, post-framing signature modal, and removes showcase rotate clutter'
   );
 
   // 13. Security & Best-Practice Guardrails
@@ -629,6 +621,33 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
     'Shu brush renders traditional cinnabar vermilion core (#c82e1a) and wet bleed halo'
   );
 
+  // Multi-bristle kasure & cumulative arcLen ink-depletion physics
+  const kasureSegs = brushMod.buildSplineSegments({
+    tool: 'sumi',
+    size: 26,
+    points: [
+      { x: 100, y: 200, w: 28 },
+      { x: 160, y: 205, w: 22 },
+      { x: 240, y: 215, w: 19 },
+      { x: 340, y: 230, w: 16 },
+      { x: 460, y: 250, w: 14 }
+    ]
+  });
+  const arcLens = kasureSegs.map((s) => s.arcLen);
+  const monotonicArcLen = arcLens.length >= 4 && arcLens[0] === 0 && arcLens.every((v, idx) => idx === 0 || v >= arcLens[idx - 1]) && arcLens[arcLens.length - 1] > 300;
+  assert(
+    monotonicArcLen,
+    'buildSplineSegments attaches monotonically increasing cumulative arcLen for ink-depletion kasure'
+  );
+
+  recordedFillStyles.length = 0;
+  const drySeg = kasureSegs[kasureSegs.length - 2];
+  brushMod.renderStrokeSegment(mockCtx, 'sumi', drySeg.p1, drySeg.p2, drySeg.w, null, null, drySeg.pCtrl, drySeg.nStart, drySeg.nEnd, null, drySeg.arcLen);
+  assert(
+    recordedFillStyles.filter((c) => c === '#0c0c10').length >= 4,
+    'Fast/long sumi brush segments render multi-bristle horsehair ribbons for organic kasure texture'
+  );
+
   assert(
     indexHtml.includes('id="titleBrandLockup"') &&
     indexHtml.includes('id="titleVoicePhrase"') &&
@@ -657,8 +676,8 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
 
   const cssSrc = fs.readFileSync(path.join(__dirname, '../css/styles.css'), 'utf8');
   assert(
-    !cssSrc.includes('.white-cylinder-hud') && !cssSrc.includes('.stroke-count-readout'),
-    'Dead CSS rules (.white-cylinder-hud, .stroke-count-readout) are removed from css/styles.css'
+    !cssSrc.includes('.white-cylinder-hud') && !cssSrc.includes('.stroke-count-readout') && !cssSrc.includes('.white-mini-meter'),
+    'Dead CSS rules (.white-cylinder-hud, .stroke-count-readout, .white-mini-meter) are removed from css/styles.css'
   );
 
   const sigMod = require('../js/signature-engine.js');
@@ -711,6 +730,49 @@ async function runServerChecks() {
     assert(home.headers['x-content-type-options'] === 'nosniff', 'Server sets X-Content-Type-Options: nosniff');
     assert(!home.headers['x-powered-by'], 'Server disables X-Powered-By header');
     assert(!home.headers['x-frame-options'], 'Server omits X-Frame-Options for iframe compatibility');
+    const csp = String(home.headers['content-security-policy'] || '');
+    assert(
+      csp.includes("script-src 'self'") &&
+      csp.includes("object-src 'none'") &&
+      !csp.includes("'unsafe-inline'") &&
+      !csp.includes("'unsafe-eval'") &&
+      !csp.includes('frame-ancestors'),
+      'Server sets strict Content-Security-Policy without unsafe-inline/unsafe-eval while keeping iframe compatibility'
+    );
+    assert(
+      home.headers['cross-origin-opener-policy'] === 'same-origin-allow-popups' &&
+      home.headers['cross-origin-resource-policy'] === 'same-origin' &&
+      home.headers['x-permitted-cross-domain-policies'] === 'none',
+      'Server sets COOP, CORP, and X-Permitted-Cross-Domain-Policies headers'
+    );
+
+    // Non-GET/HEAD requests must be rejected with 405 Method Not Allowed
+    const postRes = await new Promise((resolve, reject) => {
+      const req = http.request({ hostname: '127.0.0.1', port, path: '/', method: 'POST' }, (res) => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode, allow: res.headers.allow }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert(
+      postRes.status === 405 && String(postRes.allow || '').includes('GET'),
+      'Server rejects unsupported HTTP methods (POST) with 405 Method Not Allowed'
+    );
+
+    // Malformed percent-encoded URL must not disclose stack traces
+    const badUriRes = await new Promise((resolve, reject) => {
+      const req = http.get({ hostname: '127.0.0.1', port, path: '/%E0%A4%A' }, (res) => {
+        let body = '';
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => resolve({ status: res.statusCode, body }));
+      });
+      req.on('error', reject);
+    });
+    assert(
+      (badUriRes.status === 400 || badUriRes.status === 404) && !badUriRes.body.includes('at '),
+      'Server handles malformed URI cleanly without leaking stack traces'
+    );
 
     const css = await request('/css/styles.css');
     const js = await request('/js/app.js');
@@ -727,16 +789,183 @@ async function runServerChecks() {
     const leakedServer = await request('/server.js');
     const leakedPkg = await request('/package.json');
     const leakedTests = await request('/tests/sumi-mitate.test.js');
+    const traversal = await request('/js/../server.js');
     assert(
-      leakedServer.status === 404 && leakedPkg.status === 404 && leakedTests.status === 404,
-      'Server blocks access to internal files (server.js, package.json, tests/)'
+      leakedServer.status === 404 && leakedPkg.status === 404 && leakedTests.status === 404 && traversal.status === 404,
+      'Server blocks access to internal files and path traversal (server.js, package.json, tests/, /js/../server.js)'
     );
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
 }
 
-runServerChecks()
+// 17. V3 Compact Deflate-Raw Quiz URL Compression & Roundtrip Check
+async function runV3CodecChecks() {
+  const denseStrokes = [];
+  for (let s = 0; s < 14; s++) {
+    const pts = [];
+    for (let i = 0; i < 24; i++) {
+      pts.push({
+        x: Math.round(120 + s * 42 + i * 7 + Math.sin(i * 0.45) * 18),
+        y: Math.round(160 + i * 16 + Math.cos(i * 0.35 + s) * 22),
+        w: 13
+      });
+    }
+    denseStrokes.push({ tool: s % 3 === 0 ? 'shu' : 'sumi', size: 13, points: pts });
+  }
+
+  const richState = {
+    artworkTitle: '舞い上がる紅龍',
+    pinkSplashed: true,
+    rotation: 270,
+    signatureMode: 'stamp',
+    stampText: '雅',
+    stampStyle: 'hakubun',
+    signaturePos: 'left',
+    splatOpts: { power: 2, dir: 3 },
+    quizAuthorHint: '伝説の生き物',
+    strokes: denseStrokes
+  };
+
+  const v2Str = config.encodeQuizPayload(richState);
+  const v3Str = await config.encodeQuizPayloadV3Async(richState);
+  const decodedV3 = await config.decodeQuizPayloadAnyAsync(v3Str);
+
+  assert(
+    v3Str.startsWith('v3.') && v3Str.length < v2Str.length * 0.72,
+    `V3 deflate-raw binary codec significantly shortens dense quiz URLs (V3=${v3Str.length} vs V2=${v2Str.length})`
+  );
+  assert(
+    !v3Str.includes('舞い上がる紅龍') && !v3Str.includes('伝説の生き物'),
+    'V3 quiz URL payload conceals both artworkTitle and quizAuthorHint'
+  );
+  assert(
+    decodedV3 &&
+    decodedV3.title === '舞い上がる紅龍' &&
+    decodedV3.pink === true &&
+    decodedV3.rotation === 270 &&
+    decodedV3.stampText === '雅' &&
+    decodedV3.stampStyle === 'hakubun' &&
+    decodedV3.signaturePos === 'left' &&
+    decodedV3.splatOpts.power === 2 &&
+    decodedV3.splatOpts.dir === 3 &&
+    decodedV3.quizAuthorHint === '伝説の生き物' &&
+    decodedV3.strokes.length === denseStrokes.length &&
+    decodedV3.strokes[0].tool === 'shu',
+    'decodeQuizPayloadAnyAsync faithfully roundtrips all V3 fields and strokes'
+  );
+
+  // Also confirm universal async decoder handles V2 seamlessly
+  const decodedV2ViaAsync = await config.decodeQuizPayloadAnyAsync(v2Str);
+  assert(
+    decodedV2ViaAsync && decodedV2ViaAsync.title === '舞い上がる紅龍' && decodedV2ViaAsync.strokes.length === denseStrokes.length,
+    'decodeQuizPayloadAnyAsync remains 100% backward-compatible with V2 payloads'
+  );
+}
+
+// 18. Security Hardening, XSS Defense, Decompression Bomb & Storage Sanitization Checks
+async function runSecurityHardeningChecks() {
+  const zlib = require('zlib');
+
+  // Decompression bomb (1MB zeros compressed to ~1KB) must be blocked by MAX_INFLATED_BYTES (256KB)
+  const bombBuf = Buffer.alloc(1024 * 1024, 0);
+  const compressedBomb = zlib.deflateRawSync(bombBuf);
+  const bombB64Url = compressedBomb.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const bombResult = await config.decodeQuizPayloadAnyAsync(`v3.${bombB64Url}`);
+  assert(
+    bombResult === null,
+    'V3 deflate-raw decoder blocks 1MB decompression bomb safely without OOM'
+  );
+
+  // Unicode Bidi RLO / control character stripping in untrusted titles & hints
+  const bidiState = {
+    artworkTitle: '黒\u202E龍\x00\x07テスト',
+    quizAuthorHint: '伝説\u202Eの鳥\x1B',
+    strokes: [{ tool: 'sumi', size: 12, points: [{ x: 100, y: 100, w: 10 }] }]
+  };
+  const decodedBidi = config.decodeQuizPayload(config.encodeQuizPayload(bidiState));
+  assert(
+    decodedBidi && decodedBidi.title === '黒龍テスト' && decodedBidi.quizAuthorHint === '伝説の鳥',
+    'Untrusted payload strings strip ASCII control chars and Unicode Bidi overrides'
+  );
+
+  // Seed parameter validation bounds [1, 999999]
+  assert(
+    config.sanitizeSeedParam('123456') === 123456 &&
+    config.sanitizeSeedParam('-5') === 0 &&
+    config.sanitizeSeedParam('9999999999') === 0 &&
+    config.sanitizeSeedParam('NaN') === 0,
+    'sanitizeSeedParam enforces safe integer range [1, 999999]'
+  );
+
+  // Corrupted / poisoned localStorage gallery & draft sanitization
+  const poisonedStorage = {
+    store: {
+      sumi_mitate_gallery_v1: JSON.stringify([
+        {
+          id: 'bad',
+          seed: 555111,
+          title: '<img src=x onerror=alert(1)>\u202E',
+          payload: 'v2.AA.A.',
+          thumb: 'data:image/svg+xml;base64,PHN2Zz48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+PC9zdmc+',
+          mode: 'evil',
+          rotation: 45
+        }
+      ]),
+      sumi_mitate_draft_v1: JSON.stringify({
+        seed: 555111,
+        rotation: 123,
+        mode: 'hacked',
+        strokes: [{ tool: '__proto__', size: 9999, points: [{ x: 99999, y: -50, w: NaN }] }]
+      })
+    },
+    getItem(k) { return this.store[k] || null; },
+    setItem(k, v) { this.store[k] = v; },
+    removeItem(k) { delete this.store[k]; }
+  };
+  const safeGallery = config.loadGalleryFromStorage(poisonedStorage);
+  assert(
+    safeGallery.length === 1 &&
+    safeGallery[0].thumb === '' &&
+    safeGallery[0].mode === 'free' &&
+    safeGallery[0].rotation === 0 &&
+    !safeGallery[0].title.includes('\u202E'),
+    'loadGalleryFromStorage rejects SVG/unsafe thumbnails and sanitizes untrusted gallery entries'
+  );
+  const safeDraft = config.loadDraftFromStorage(poisonedStorage);
+  assert(
+    safeDraft &&
+    safeDraft.rotation === 0 &&
+    safeDraft.mode === 'free' &&
+    safeDraft.strokes[0].tool === 'sumi' &&
+    safeDraft.strokes[0].size === 80 &&
+    safeDraft.strokes[0].points[0].x === config.CANVAS_SIZE &&
+    safeDraft.strokes[0].points[0].y === 0,
+    'loadDraftFromStorage sanitizes poisoned tools, out-of-range coordinates, and invalid sizes'
+  );
+
+  // Zero innerHTML / document.write / eval / inline scripts / inline styles / SVG upload accept
+  const fs = require('fs');
+  const path = require('path');
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const jsFiles = fs.readdirSync(path.join(__dirname, '..', 'js')).filter((f) => f.endsWith('.js'));
+  const allJs = jsFiles.map((f) => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')).join('\n');
+  assert(
+    !/<script(?![^>]*\bsrc=)[^>]*>/i.test(htmlSrc) &&
+    !/\sstyle\s*=/i.test(htmlSrc) &&
+    !/\son[a-z]+\s*=/i.test(htmlSrc) &&
+    !/accept="[^"]*svg/i.test(htmlSrc),
+    'index.html has zero inline scripts, zero inline style attributes, zero inline event handlers, and excludes SVG uploads'
+  );
+  assert(
+    !/\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\s*\(|new\s+Function)\b/.test(allJs),
+    'All client js/*.js modules contain zero innerHTML, outerHTML, insertAdjacentHTML, document.write, eval, or new Function sinks'
+  );
+}
+
+runV3CodecChecks()
+  .then(() => runSecurityHardeningChecks())
+  .then(() => runServerChecks())
   .then(() => {
     console.log(`\nResults: ${passed} passed, ${failed} failed.`);
     if (failed > 0) {
@@ -744,7 +973,7 @@ runServerChecks()
     }
   })
   .catch((err) => {
-    console.error('Server test error:', err);
+    console.error('Test error:', err);
     process.exit(1);
   });
 

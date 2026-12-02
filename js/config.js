@@ -640,6 +640,9 @@
   const MAX_TITLE_CHARS = 24;
   const MAX_STAMP_CHARS = 6;
   const MAX_HINT_CHARS = 18;
+  const MAX_INFLATED_BYTES = 262144; // 256 KB hard ceiling against deflate decompression bombs
+  const ALLOWED_TOOLS = new Set(['sumi', 'usuzumi', 'shu', 'gold', 'white', 'eraser']);
+  const CONTROL_AND_BIDI_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
   function clampBrushSize(rawSize) {
     const num = Number(rawSize);
@@ -647,13 +650,23 @@
     return Math.max(1, Math.min(80, num));
   }
 
+  function sanitizeSeedParam(rawSeed) {
+    const num = Number(rawSeed);
+    if (!Number.isFinite(num)) return 0;
+    const floored = Math.floor(num);
+    if (floored < 1 || floored > 999999) return 0;
+    return floored;
+  }
+
   function trimChars(str, maxLen) {
     if (typeof str !== 'string') return '';
-    return Array.from(str.trim()).slice(0, maxLen).join('');
+    const cleaned = str.replace(CONTROL_AND_BIDI_RE, '').trim();
+    return Array.from(cleaned).slice(0, maxLen).join('');
   }
 
   function isSafeImageDataUrl(value) {
     if (typeof value !== 'string') return false;
+    if (value.length > 7 * 1024 * 1024) return false;
     return /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value);
   }
 
@@ -830,6 +843,349 @@
     }
   }
 
+  // ==================== V3 Compact Binary Delta + Deflate-Raw Quiz URL Codec ====================
+  const TOOL_INDEX_LIST = ['sumi', 'usuzumi', 'shu', 'gold', 'white', 'eraser'];
+
+  function bytesToBase64Url(bytes) {
+    let out = '';
+    for (let i = 0; i < bytes.length; i += 3) {
+      const b0 = bytes[i];
+      const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+      const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+      const triplet = (b0 << 16) | (b1 << 8) | b2;
+      out += B64_CHARS[(triplet >> 18) & 63];
+      out += B64_CHARS[(triplet >> 12) & 63];
+      if (i + 1 < bytes.length) out += B64_CHARS[(triplet >> 6) & 63];
+      if (i + 2 < bytes.length) out += B64_CHARS[triplet & 63];
+    }
+    return out;
+  }
+
+  function base64UrlToBytes(b64Str) {
+    if (!b64Str || typeof b64Str !== 'string') return null;
+    const len = b64Str.length;
+    const rem = len % 4;
+    if (rem === 1) return null;
+    const byteLen = Math.floor((len * 3) / 4);
+    const bytes = new Uint8Array(byteLen);
+    let bi = 0;
+    for (let i = 0; i < len; i += 4) {
+      const v0 = b64Str.charCodeAt(i) < 128 ? B64_DECODE_TABLE[b64Str.charCodeAt(i)] : -1;
+      const v1 = i + 1 < len && b64Str.charCodeAt(i + 1) < 128 ? B64_DECODE_TABLE[b64Str.charCodeAt(i + 1)] : -1;
+      const v2 = i + 2 < len && b64Str.charCodeAt(i + 2) < 128 ? B64_DECODE_TABLE[b64Str.charCodeAt(i + 2)] : 0;
+      const v3 = i + 3 < len && b64Str.charCodeAt(i + 3) < 128 ? B64_DECODE_TABLE[b64Str.charCodeAt(i + 3)] : 0;
+      if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) return null;
+      const triplet = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+      if (bi < byteLen) bytes[bi++] = (triplet >> 16) & 0xff;
+      if (bi < byteLen) bytes[bi++] = (triplet >> 8) & 0xff;
+      if (bi < byteLen) bytes[bi++] = triplet & 0xff;
+    }
+    return bytes;
+  }
+
+  function encodeUtf8Bytes(str) {
+    if (!str) return new Uint8Array(0);
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str);
+    return Uint8Array.from(Buffer.from(str, 'utf8'));
+  }
+
+  function decodeUtf8Bytes(bytes) {
+    if (!bytes || bytes.length === 0) return '';
+    if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes);
+    return Buffer.from(bytes).toString('utf8');
+  }
+
+  function writeVarint(arr, val) {
+    let v = val >>> 0;
+    while (v >= 0x80) {
+      arr.push((v & 0x7f) | 0x80);
+      v >>>= 7;
+    }
+    arr.push(v & 0x7f);
+  }
+
+  function writeZigzagVarint(arr, signedVal) {
+    const n = Math.round(signedVal);
+    const zz = (n << 1) ^ (n >> 31);
+    writeVarint(arr, zz >>> 0);
+  }
+
+  function readVarint(bytes, cursor) {
+    let shift = 0;
+    let result = 0;
+    while (cursor.i < bytes.length && shift <= 28) {
+      const b = bytes[cursor.i++];
+      result |= (b & 0x7f) << shift;
+      if ((b & 0x80) === 0) return result >>> 0;
+      shift += 7;
+    }
+    return 0;
+  }
+
+  function readZigzagVarint(bytes, cursor) {
+    const zz = readVarint(bytes, cursor);
+    return (zz >>> 1) ^ -(zz & 1);
+  }
+
+  function packQuizStateToBinary(state) {
+    const out = [];
+    const strokes = state.strokes || [];
+    const maxPointsPerStroke = strokes.length > 60 ? 22 : (strokes.length > 35 ? 30 : 42);
+    const rdpEpsilon = strokes.length > 60 ? 3.2 : (strokes.length > 35 ? 2.5 : 1.7);
+
+    const rotIdx = Math.floor(((state.rotation || 0) % 360) / 90) & 3;
+    const opts = normalizeSplatOpts(state.splatOpts);
+    const flagByte =
+      (state.pinkSplashed ? 1 : 0) |
+      (rotIdx << 1) |
+      ((state.stampStyle === 'hakubun' ? 1 : 0) << 3) |
+      ((state.signaturePos === 'left' ? 1 : 0) << 4);
+    const splatByte = ((opts.power & 3) << 3) | (opts.dir & 7);
+
+    out.push(flagByte, splatByte);
+
+    const pushString = (text) => {
+      const raw = encodeUtf8Bytes(text);
+      writeVarint(out, raw.length);
+      for (let i = 0; i < raw.length; i++) {
+        out.push(raw[i] ^ XOR_KEY[i % XOR_KEY.length]);
+      }
+    };
+
+    pushString(trimChars(state.artworkTitle || '龍', MAX_TITLE_CHARS) || '龍');
+    pushString(state.signatureMode === 'stamp' ? trimChars(state.stampText || '', MAX_STAMP_CHARS) : '');
+    pushString(trimChars(state.quizAuthorHint || '', MAX_HINT_CHARS));
+
+    const validStrokes = strokes.filter((s) => s && s.points && s.points.length > 0).slice(0, MAX_DECODED_STROKES);
+    writeVarint(out, validStrokes.length);
+
+    for (const st of validStrokes) {
+      const sampled = simplifyStrokePoints(st.points, rdpEpsilon, maxPointsPerStroke);
+      const tIdx = Math.max(0, TOOL_INDEX_LIST.indexOf(st.tool || 'sumi'));
+      const sizeInt = Math.max(1, Math.min(80, Math.round(st.size || 13)));
+
+      // Check if stroke uses steady width (matches sizeInt within tolerance) to save ~33% point bytes
+      const hasVarWidth = sampled.some((p) => p.w !== undefined && Math.abs(p.w - sizeInt) > 1.2);
+      out.push((tIdx & 7) | (hasVarWidth ? 8 : 0));
+      out.push(sizeInt);
+      writeVarint(out, sampled.length);
+
+      let prevX = 0;
+      let prevY = 0;
+      for (let idx = 0; idx < sampled.length; idx++) {
+        const px = Math.max(0, Math.min(CANVAS_SIZE, Math.round(sampled[idx].x)));
+        const py = Math.max(0, Math.min(CANVAS_SIZE, Math.round(sampled[idx].y)));
+        if (idx === 0) {
+          writeVarint(out, px);
+          writeVarint(out, py);
+        } else {
+          writeZigzagVarint(out, px - prevX);
+          writeZigzagVarint(out, py - prevY);
+        }
+        if (hasVarWidth) {
+          const wVal = Math.max(1, Math.min(255, Math.round((sampled[idx].w !== undefined ? sampled[idx].w : sizeInt) * 2)));
+          out.push(wVal);
+        }
+        prevX = px;
+        prevY = py;
+      }
+    }
+
+    return new Uint8Array(out);
+  }
+
+  function unpackQuizBinaryToState(bytes) {
+    if (!bytes || bytes.length < 5) return null;
+    const cursor = { i: 0 };
+    const flagByte = bytes[cursor.i++];
+    const splatByte = bytes[cursor.i++];
+
+    const readString = (maxChars) => {
+      const len = readVarint(bytes, cursor);
+      if (len > 512 || cursor.i + len > bytes.length) return '';
+      const slice = new Uint8Array(len);
+      for (let j = 0; j < len; j++) {
+        slice[j] = bytes[cursor.i++] ^ XOR_KEY[j % XOR_KEY.length];
+      }
+      return trimChars(decodeUtf8Bytes(slice), maxChars);
+    };
+
+    const title = readString(MAX_TITLE_CHARS) || '龍';
+    const stampText = readString(MAX_STAMP_CHARS);
+    const quizAuthorHint = readString(MAX_HINT_CHARS);
+
+    const pink = Boolean(flagByte & 1);
+    const rotation = ((flagByte >> 1) & 3) * 90;
+    const stampStyle = (flagByte & 8) ? 'hakubun' : 'shubun';
+    const signaturePos = (flagByte & 16) ? 'left' : 'right';
+    const splatOpts = normalizeSplatOpts({
+      power: (splatByte >> 3) & 3,
+      dir: splatByte & 7
+    });
+
+    const strokeCount = Math.min(MAX_DECODED_STROKES, readVarint(bytes, cursor));
+    const decodedStrokes = [];
+
+    for (let s = 0; s < strokeCount && cursor.i < bytes.length; s++) {
+      const meta = bytes[cursor.i++];
+      const tool = TOOL_INDEX_LIST[meta & 7] || 'sumi';
+      const hasVarWidth = Boolean(meta & 8);
+      const size = clampBrushSize(bytes[cursor.i++]);
+      const ptCount = Math.min(MAX_POINTS_PER_STROKE, readVarint(bytes, cursor));
+
+      const pts = [];
+      let prevX = 0;
+      let prevY = 0;
+      for (let p = 0; p < ptCount && cursor.i < bytes.length; p++) {
+        let px;
+        let py;
+        if (p === 0) {
+          px = Math.min(CANVAS_SIZE, readVarint(bytes, cursor));
+          py = Math.min(CANVAS_SIZE, readVarint(bytes, cursor));
+        } else {
+          px = Math.max(0, Math.min(CANVAS_SIZE, prevX + readZigzagVarint(bytes, cursor)));
+          py = Math.max(0, Math.min(CANVAS_SIZE, prevY + readZigzagVarint(bytes, cursor)));
+        }
+        let w = size;
+        if (hasVarWidth && cursor.i < bytes.length) {
+          w = Math.max(0.5, bytes[cursor.i++] / 2);
+        }
+        pts.push({ x: px, y: py, w });
+        prevX = px;
+        prevY = py;
+      }
+
+      if (pts.length > 0) {
+        decodedStrokes.push({
+          tool,
+          size,
+          points: pts,
+          whiteBefore: 100,
+          whiteAfter: 100
+        });
+      }
+    }
+
+    return {
+      title,
+      pink,
+      rotation,
+      stampText,
+      stampStyle,
+      signaturePos,
+      splatOpts,
+      quizAuthorHint,
+      strokes: decodedStrokes
+    };
+  }
+
+  async function deflateRawBytesAsync(inputBytes) {
+    if (typeof CompressionStream === 'function') {
+      const cs = new CompressionStream('deflate-raw');
+      const writer = cs.writable.getWriter();
+      writer.write(inputBytes);
+      writer.close();
+      const buf = await new Response(cs.readable).arrayBuffer();
+      return new Uint8Array(buf);
+    }
+    if (typeof require === 'function') {
+      const zlib = require('zlib');
+      return new Uint8Array(zlib.deflateRawSync(Buffer.from(inputBytes)));
+    }
+    return null;
+  }
+
+  async function inflateRawBytesAsync(compressedBytes) {
+    if (!compressedBytes || compressedBytes.length === 0 || compressedBytes.length > MAX_INFLATED_BYTES) {
+      return null;
+    }
+    if (typeof DecompressionStream === 'function') {
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      const writePromise = writer.write(compressedBytes)
+        .then(() => writer.close())
+        .catch(() => {});
+      const reader = ds.readable.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_INFLATED_BYTES) {
+            await reader.cancel().catch(() => {});
+            await writer.abort().catch(() => {});
+            return null;
+          }
+          chunks.push(value);
+        }
+      } catch (_) {
+        await reader.cancel().catch(() => {});
+        return null;
+      } finally {
+        await writePromise;
+      }
+      const merged = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const ch of chunks) {
+        merged.set(ch, offset);
+        offset += ch.byteLength;
+      }
+      return merged;
+    }
+    if (typeof require === 'function') {
+      const zlib = require('zlib');
+      try {
+        return new Uint8Array(
+          zlib.inflateRawSync(Buffer.from(compressedBytes), { maxOutputLength: MAX_INFLATED_BYTES })
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Async ultra-compact V3 quiz URL encoder (delta-varint binary + deflate-raw).
+   * Falls back seamlessly to V2 if CompressionStream is unavailable or if V2 is shorter.
+   */
+  async function encodeQuizPayloadV3Async(state) {
+    const v2 = encodeQuizPayload(state);
+    try {
+      const packed = packQuizStateToBinary(state);
+      const compressed = await deflateRawBytesAsync(packed);
+      if (!compressed) return v2;
+      const v3 = `v3.${bytesToBase64Url(compressed)}`;
+      return v3.length < v2.length ? v3 : v2;
+    } catch (_) {
+      return v2;
+    }
+  }
+
+  /**
+   * Async universal decoder supporting V3 (deflate-raw binary), V2, and legacy V1 payloads.
+   */
+  async function decodeQuizPayloadAnyAsync(encodedStr) {
+    if (!encodedStr || typeof encodedStr !== 'string' || encodedStr.length > MAX_PAYLOAD_LENGTH) {
+      return null;
+    }
+    if (encodedStr.startsWith('v3.')) {
+      try {
+        const compBytes = base64UrlToBytes(encodedStr.slice(3));
+        if (!compBytes) return null;
+        const rawBytes = await inflateRawBytesAsync(compBytes);
+        if (!rawBytes) return null;
+        return unpackQuizBinaryToState(rawBytes);
+      } catch (_) {
+        return null;
+      }
+    }
+    return decodeQuizPayload(encodedStr);
+  }
+
   function toHiraganaNormalized(str) {
     return (str || '')
       .trim()
@@ -939,14 +1295,97 @@
   const DRAFT_STORAGE_KEY = 'sumi_mitate_draft_v1';
   const MAX_GALLERY_ITEMS = 16;
 
+  function getSafeLocalStorage(override) {
+    if (override) return override;
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function getSafeSessionStorage(override) {
+    if (override) return override;
+    try {
+      return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function sanitizePersistedStrokes(rawStrokes) {
+    if (!Array.isArray(rawStrokes)) return [];
+    const safeStrokes = [];
+    for (let s = 0; s < rawStrokes.length && safeStrokes.length < MAX_DECODED_STROKES; s++) {
+      const st = rawStrokes[s];
+      if (!st || typeof st !== 'object' || !Array.isArray(st.points)) continue;
+      const tool = ALLOWED_TOOLS.has(st.tool) ? st.tool : 'sumi';
+      const size = clampBrushSize(st.size);
+      const pts = [];
+      for (let p = 0; p < st.points.length && pts.length < MAX_POINTS_PER_STROKE; p++) {
+        const pt = st.points[p];
+        if (!pt || typeof pt !== 'object') continue;
+        const x = Number(pt.x);
+        const y = Number(pt.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        const rawW = Number(pt.w);
+        const w = Number.isFinite(rawW) && rawW > 0 ? Math.max(0.5, Math.min(120, rawW)) : size * 0.85;
+        pts.push({
+          x: Math.max(0, Math.min(CANVAS_SIZE, x)),
+          y: Math.max(0, Math.min(CANVAS_SIZE, y)),
+          w
+        });
+      }
+      if (pts.length > 0) {
+        safeStrokes.push({
+          tool,
+          size,
+          points: pts,
+          whiteBefore: 100,
+          whiteAfter: 100
+        });
+      }
+    }
+    return safeStrokes;
+  }
+
   function loadGalleryFromStorage(storage) {
-    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    const store = getSafeLocalStorage(storage);
     if (!store) return [];
     try {
       const raw = store.getItem(GALLERY_STORAGE_KEY);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      if (!Array.isArray(parsed)) return [];
+      const safeItems = [];
+      for (let i = 0; i < parsed.length && safeItems.length < MAX_GALLERY_ITEMS; i++) {
+        const item = parsed[i];
+        if (!item || typeof item !== 'object') continue;
+        const seed = sanitizeSeedParam(item.seed);
+        if (!seed || typeof item.payload !== 'string' || item.payload.length > MAX_PAYLOAD_LENGTH) continue;
+        const rawRot = Number(item.rotation);
+        const rotation = [0, 90, 180, 270].includes(rawRot) ? rawRot : 0;
+        const mode = (item.mode === 'daily' || item.mode === 'challenge' || item.mode === 'free') ? item.mode : 'free';
+        safeItems.push({
+          id: typeof item.id === 'string' ? trimChars(item.id, 64) : `${seed}_${rotation}`,
+          seed,
+          rotation,
+          pinkSplashed: Boolean(item.pinkSplashed),
+          splatOpts: normalizeSplatOpts(item.splatOpts),
+          title: trimChars(typeof item.title === 'string' ? item.title : '', MAX_TITLE_CHARS) || '龍',
+          mode,
+          strokeCount: Math.max(0, Math.min(MAX_DECODED_STROKES, Math.floor(Number(item.strokeCount) || 0))),
+          rankTitle: typeof item.rankTitle === 'string' ? trimChars(item.rankTitle, 24) : '',
+          signatureMode: (item.signatureMode === 'stamp' || item.signatureMode === 'image') ? item.signatureMode : 'none',
+          stampText: trimChars(typeof item.stampText === 'string' ? item.stampText : '', MAX_STAMP_CHARS),
+          stampStyle: item.stampStyle === 'hakubun' ? 'hakubun' : 'shubun',
+          signaturePos: item.signaturePos === 'left' ? 'left' : 'right',
+          payload: item.payload,
+          thumb: isSafeImageDataUrl(item.thumb) ? item.thumb : '',
+          createdAt: Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : 0
+        });
+      }
+      return safeItems;
     } catch (_) {
       return [];
     }
@@ -957,7 +1396,7 @@
    * (gracefully trims oldest items or drops oldest thumbnails rather than failing silently).
    */
   function saveArtworkToGalleryWithStatus(state, thumbnailDataUrl = '', storage = null) {
-    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    const store = getSafeLocalStorage(storage);
     if (!store || !state || !state.seed) {
       return { items: [], saved: false, trimmed: false, quotaError: false };
     }
@@ -1018,7 +1457,7 @@
   }
 
   function deleteArtworkFromGallery(id, storage = null) {
-    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    const store = getSafeLocalStorage(storage);
     if (!store) return [];
     try {
       const list = loadGalleryFromStorage(store).filter((item) => item.id !== id);
@@ -1030,7 +1469,7 @@
   }
 
   function saveDraftToStorage(state, storage = null) {
-    const store = storage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    const store = getSafeSessionStorage(storage);
     if (!store || !state || state.phase !== 'drawing') return;
     try {
       const hasStrokes = Boolean(state.strokes && state.strokes.length > 0);
@@ -1073,40 +1512,49 @@
   }
 
   function loadDraftFromStorage(storage = null) {
-    const store = storage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    const store = getSafeSessionStorage(storage);
     if (!store) return null;
     try {
       const raw = store.getItem(DRAFT_STORAGE_KEY);
       if (!raw) return null;
       const draft = JSON.parse(raw);
-      if (!draft || !draft.seed) return null;
+      if (!draft || typeof draft !== 'object') return null;
+      const safeSeed = sanitizeSeedParam(draft.seed);
+      if (!safeSeed) return null;
 
       let restoredStrokes = null;
       if (Array.isArray(draft.strokes)) {
-        restoredStrokes = draft.strokes;
-      } else if (draft.payload) {
+        restoredStrokes = sanitizePersistedStrokes(draft.strokes);
+      } else if (typeof draft.payload === 'string') {
         const decoded = decodeQuizPayload(draft.payload);
         restoredStrokes = decoded && Array.isArray(decoded.strokes) ? decoded.strokes : null;
       }
 
-      const hasChallengeProgress =
-        draft.mode === 'challenge' &&
-        typeof draft.timerRemaining === 'number' &&
-        draft.timerRemaining < CHALLENGE_TIME_SEC;
+      const mode = (draft.mode === 'daily' || draft.mode === 'challenge' || draft.mode === 'free') ? draft.mode : 'free';
+      const rawTimer = Number(draft.timerRemaining);
+      const timerRemaining = Number.isFinite(rawTimer)
+        ? Math.max(1, Math.min(CHALLENGE_TIME_SEC, Math.round(rawTimer)))
+        : CHALLENGE_TIME_SEC;
+      const hasChallengeProgress = mode === 'challenge' && timerRemaining < CHALLENGE_TIME_SEC;
 
       if (!restoredStrokes || (restoredStrokes.length === 0 && !hasChallengeProgress)) {
         return null;
       }
 
+      const rawRot = Number(draft.rotation);
+      const safeRotation = [0, 90, 180, 270].includes(rawRot) ? rawRot : 0;
+
       return {
-        seed: draft.seed,
-        rotation: draft.rotation || 0,
-        mode: draft.mode || 'free',
+        seed: safeSeed,
+        rotation: safeRotation,
+        mode,
         splatOpts: normalizeSplatOpts(draft.splatOpts),
-        challengeWord: draft.challengeWord || '龍',
-        timerRemaining: typeof draft.timerRemaining === 'number' ? draft.timerRemaining : CHALLENGE_TIME_SEC,
+        challengeWord: trimChars(typeof draft.challengeWord === 'string' ? draft.challengeWord : '', MAX_TITLE_CHARS) || '龍',
+        timerRemaining,
         pinkSplashed: Boolean(draft.pinkSplashed),
-        whiteRemaining: typeof draft.whiteRemaining === 'number' ? draft.whiteRemaining : 100,
+        whiteRemaining: Number.isFinite(Number(draft.whiteRemaining))
+          ? Math.max(0, Math.min(100, Number(draft.whiteRemaining)))
+          : 100,
         strokes: restoredStrokes
       };
     } catch (_) {
@@ -1115,7 +1563,7 @@
   }
 
   function clearDraftFromStorage(storage = null) {
-    const store = storage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    const store = getSafeSessionStorage(storage);
     if (!store) return;
     try {
       store.removeItem(DRAFT_STORAGE_KEY);
@@ -1149,6 +1597,8 @@
   exports.simplifyStrokePoints = simplifyStrokePoints;
   exports.encodeQuizPayload = encodeQuizPayload;
   exports.decodeQuizPayload = decodeQuizPayload;
+  exports.encodeQuizPayloadV3Async = encodeQuizPayloadV3Async;
+  exports.decodeQuizPayloadAnyAsync = decodeQuizPayloadAnyAsync;
   exports.toHiraganaNormalized = toHiraganaNormalized;
   exports.evaluateQuizGuess = evaluateQuizGuess;
   exports.checkQuizAnswerMatch = checkQuizAnswerMatch;
@@ -1161,4 +1611,6 @@
   exports.loadDraftFromStorage = loadDraftFromStorage;
   exports.clearDraftFromStorage = clearDraftFromStorage;
   exports.isSafeImageDataUrl = isSafeImageDataUrl;
+  exports.sanitizeSeedParam = sanitizeSeedParam;
+  exports.MAX_INFLATED_BYTES = MAX_INFLATED_BYTES;
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.SumiMitate = window.SumiMitate || {}));

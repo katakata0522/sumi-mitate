@@ -7,15 +7,38 @@ const DEFAULT_PORT = 3000;
 const DEFAULT_HOST = '0.0.0.0';
 const ROOT_DIR = __dirname;
 
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'"
+].join('; ');
+
 function createApp() {
   const app = express();
   app.disable('x-powered-by');
 
-  // Security headers compatible with iframe previews (intentionally omitting X-Frame-Options)
-  app.use((_req, res, next) => {
+  // Security headers compatible with iframe previews (intentionally omitting X-Frame-Options / frame-ancestors)
+  app.use((req, res, next) => {
+    res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.setHeader('Allow', 'GET, HEAD');
+      res.status(405).type('text/plain').send('Method Not Allowed');
+      return;
+    }
     next();
   });
 
@@ -56,6 +79,15 @@ function createApp() {
     res.status(404).type('text/plain').send('Not Found');
   });
 
+  // Safe error handler preventing stack-trace disclosure on malformed URLs or I/O faults
+  app.use((err, _req, res, _next) => {
+    if (err && (err instanceof URIError || err.status === 400 || err.statusCode === 400)) {
+      res.status(400).type('text/plain').send('Bad Request');
+      return;
+    }
+    res.status(500).type('text/plain').send('Internal Server Error');
+  });
+
   return app;
 }
 
@@ -66,6 +98,9 @@ if (require.main === module) {
   const server = app.listen(port, host, () => {
     console.log(`SUMI-MITATE server listening on http://${host}:${port}`);
   });
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+  server.requestTimeout = 30000;
 
   const shutdown = () => {
     server.close(() => process.exit(0));
@@ -74,4 +109,4 @@ if (require.main === module) {
   process.on('SIGINT', shutdown);
 }
 
-module.exports = { createApp };
+module.exports = { createApp, CONTENT_SECURITY_POLICY };

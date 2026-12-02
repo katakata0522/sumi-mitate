@@ -1,7 +1,8 @@
 /**
- * 墨見立 SUMI-MITATE — Brush Stroke, Checkpoint Cache & FX Engine
- * Handles Sumi, Usuzumi, Gold, White Correction Fluid, and Self-Line Eraser
- * with trig-free normal vectors, batched bristle paths, and checkpointed Undo/Redo.
+ * 墨見立 SUMI-MITATE — Authentic Multi-Bristle Sumi-e Brush, Kasure & Washi-Tooth Engine
+ * Renders Sumi, Usuzumi, Shu, Gold, White Correction Fluid, and Self-Line Eraser
+ * using multi-bristle hair bundles, speed/depletion kasure (飛白), split-hair harai flicks,
+ * splatter-matched ink shards, and Echizen Washi paper-tooth compositing.
  */
 (function (exports) {
   'use strict';
@@ -32,25 +33,25 @@
   }
 
   /**
-   * Spatial coordinate waves that depend strictly on canvas (x, y).
-   * Because adjacent spline segments share the exact midpoint coordinates (m2.x, m2.y),
-   * evaluating left/right edge waves at m2 produces 100% identical boundary vertices
-   * on both sides of every segment join — giving organic, splatter-like liquid contours
-   * with zero seams and zero circular cap beading.
+   * Multi-octave spatial paper-fiber edge modulation evaluated strictly from canvas (x, y).
+   * Guarantees 100% seamless joins across shared spline midpoints while producing ragged,
+   * handmade-paper ink contours instead of smooth vector curves.
    */
   function sumiWaveLeft(x, y) {
     return (
-      Math.sin(x * 0.039 + y * 0.033) * 0.16 +
-      Math.cos(x * 0.108 - y * 0.089 + 1.1) * 0.11 +
-      Math.sin(x * 0.245 - y * 0.212 + 2.4) * 0.06
+      Math.sin(x * 0.037 + y * 0.031) * 0.15 +
+      Math.cos(x * 0.112 - y * 0.094 + 1.1) * 0.13 +
+      Math.sin(x * 0.265 - y * 0.228 + 2.4) * 0.09 +
+      Math.cos(x * 0.490 + y * 0.370 + 0.5) * 0.05
     );
   }
 
   function sumiWaveRight(x, y) {
     return (
-      Math.cos(x * 0.042 - y * 0.047 + 0.7) * 0.16 +
-      Math.sin(x * 0.116 + y * 0.084 + 2.1) * 0.11 +
-      Math.cos(x * 0.236 + y * 0.194 - 0.9) * 0.06
+      Math.cos(x * 0.041 - y * 0.045 + 0.7) * 0.15 +
+      Math.sin(x * 0.119 + y * 0.088 + 2.1) * 0.13 +
+      Math.cos(x * 0.252 + y * 0.207 - 0.9) * 0.09 +
+      Math.sin(x * 0.470 - y * 0.410 + 1.8) * 0.05
     );
   }
 
@@ -60,23 +61,26 @@
   }
 
   /**
-   * Draws an organic, multi-lobed splashed ink drop (matching splat-engine.js's
-   * smooth closed midpoint quadratic Bezier silhouette) for initial brush contact ("起筆")
-   * and single-tap ink blotches.
+   * Draws an organic, tilted irregular ink blob matching splat-engine.js's
+   * `type: 'blob'` primitive (10-point midpoint quadratic Bezier silhouette with
+   * radial jitter) so ink pools look identical to the initial splatter rather
+   * than circular dots or smooth vector tubes.
    */
-  function drawOrganicInkDrop(ctx, cx, cy, baseRadius, fillStyle, phaseSeed = 0) {
-    if (baseRadius <= 0.25) return;
-    const lobes = 12;
+  function drawOrganicInkBlob(ctx, cx, cy, rx, ry, rotation, fillStyle, phaseSeed = 0, jitterAmp = 0.30) {
+    if (rx <= 0.22 || ry <= 0.22) return;
+    const lobes = 10;
+    const cosR = Math.cos(rotation);
+    const sinR = Math.sin(rotation);
     const pts = [];
-    const wobbleAmp = baseRadius < 2.8 ? 0.08 : 0.18;
     for (let i = 0; i < lobes; i++) {
       const ang = (i / lobes) * Math.PI * 2;
-      const h = detCoordHash(cx + i * 3.1, cy - i * 2.7, phaseSeed + i);
-      const wave = 1 + (h - 0.5) * 2 * wobbleAmp + Math.sin(ang * 3 + cx * 0.07 + phaseSeed) * (wobbleAmp * 0.45);
-      const r = Math.max(0.35, baseRadius * wave);
+      const h = detCoordHash(cx * 0.71 + i * 3.17, cy * 0.67 - i * 2.83, phaseSeed + i * 1.3);
+      const jitter = 1 + (h - 0.5) * 2 * jitterAmp;
+      const lx = Math.cos(ang) * rx * jitter;
+      const ly = Math.sin(ang) * ry * jitter;
       pts.push({
-        x: cx + Math.cos(ang) * r,
-        y: cy + Math.sin(ang) * r
+        x: cx + lx * cosR - ly * sinR,
+        y: cy + lx * sinR + ly * cosR
       });
     }
 
@@ -95,12 +99,11 @@
   }
 
   /**
-   * Draws a curved, razor-tipped ink teardrop / bristle spike matching splat-engine.js's
-   * `drawDirectionalTeardropWithNijimi` silhouette (wide wet base at `x, y`, sharp curved tip
-   * extending `length` pixels in `tipAngle` direction).
+   * Draws a curved, razor-tipped ink shard / bristle flick matching splat-engine.js's
+   * `drawDirectionalTeardropWithNijimi` visual DNA (wide wet anchor, razor curved tip).
    */
   function drawSplatSpike(ctx, baseX, baseY, baseRadius, length, tipAngle, bend, fillStyle, haloCtx = null, haloFillStyle = null) {
-    if (baseRadius <= 0.25 || length <= 0.8) return;
+    if (baseRadius <= 0.22 || length <= 0.8) return;
     const cos = Math.cos(tipAngle);
     const sin = Math.sin(tipAngle);
     const nx = -sin;
@@ -117,10 +120,10 @@
       const sideLy = baseY + ny * r;
       const sideRx = baseX - nx * r;
       const sideRy = baseY - ny * r;
-      const ctrlLx = baseX + cos * (len * 0.42) + nx * (r * 0.58 + bend * 0.45);
-      const ctrlLy = baseY + sin * (len * 0.42) + ny * (r * 0.58 + bend * 0.45);
-      const ctrlRx = baseX + cos * (len * 0.42) - nx * (r * 0.58 - bend * 0.45);
-      const ctrlRy = baseY + sin * (len * 0.42) - ny * (r * 0.58 - bend * 0.45);
+      const ctrlLx = baseX + cos * (len * 0.42) + nx * (r * 0.56 + bend * 0.45);
+      const ctrlLy = baseY + sin * (len * 0.42) + ny * (r * 0.56 + bend * 0.45);
+      const ctrlRx = baseX + cos * (len * 0.42) - nx * (r * 0.56 - bend * 0.45);
+      const ctrlRy = baseY + sin * (len * 0.42) - ny * (r * 0.56 - bend * 0.45);
 
       target.beginPath();
       target.moveTo(sideLx, sideLy);
@@ -131,19 +134,19 @@
       target.fill();
     };
 
-    if (haloCtx && haloFillStyle && baseRadius >= 0.9) {
+    if (haloCtx && haloFillStyle && baseRadius >= 0.85) {
       haloCtx.fillStyle = haloFillStyle;
-      trace(haloCtx, 1.32, 1.10);
+      trace(haloCtx, 1.32, 1.09);
     }
     ctx.fillStyle = fillStyle;
     trace(ctx, 1.0, 1.0);
   }
 
   /**
-   * Fills a C1-continuous, miter-corrected quadratic Bezier ribbon between p1 and p2.
-   * Uses pure vertex-local widths so shared midpoints match 100% identically across segments.
+   * Fills a C1-continuous, offset quadratic Bezier ribbon (used for both central wet core
+   * and individual hair-bristle filaments across the brush width).
    */
-  function fillOrganicRibbon(
+  function fillOffsetRibbon(
     ctx,
     p1,
     p2,
@@ -156,6 +159,9 @@
     ncy,
     n2x,
     n2y,
+    off1,
+    offC,
+    off2,
     rL1,
     rR1,
     rLc,
@@ -163,29 +169,37 @@
     rL2,
     rR2,
     fillStyle,
-    seamPad = 0.8,
+    seamPad = 0.75,
     capEnd = false
   ) {
-    // Forward unit tangent at p2 (perpendicular to unit normal n2 = (-dy/d, dx/d) => tangent = (n2y, -n2x))
+    if (rL1 + rR1 <= 0.14 && rLc + rRc <= 0.14 && rL2 + rR2 <= 0.14) return;
+
     const tx = n2y;
     const ty = -n2x;
     const endExtend = capEnd ? 0 : seamPad;
     const ex2 = p2.x + tx * endExtend;
     const ey2 = p2.y + ty * endExtend;
 
-    const l1x = p1.x - n1x * rL1;
-    const l1y = p1.y - n1y * rL1;
-    const lcx = cx - ncx * rLc;
-    const lcy = cy - ncy * rLc;
-    const l2x = ex2 - n2x * rL2;
-    const l2y = ey2 - n2y * rL2;
+    const c1x = p1.x + n1x * off1;
+    const c1y = p1.y + n1y * off1;
+    const ccx = cx + ncx * offC;
+    const ccy = cy + ncy * offC;
+    const c2x = ex2 + n2x * off2;
+    const c2y = ey2 + n2y * off2;
 
-    const r2x = ex2 + n2x * rR2;
-    const r2y = ey2 + n2y * rR2;
-    const rcx = cx + ncx * rRc;
-    const rcy = cy + ncy * rRc;
-    const r1x = p1.x + n1x * rR1;
-    const r1y = p1.y + n1y * rR1;
+    const l1x = c1x - n1x * rL1;
+    const l1y = c1y - n1y * rL1;
+    const lcx = ccx - ncx * rLc;
+    const lcy = ccy - ncy * rLc;
+    const l2x = c2x - n2x * rL2;
+    const l2y = c2y - n2y * rL2;
+
+    const r2x = c2x + n2x * rR2;
+    const r2y = c2y + n2y * rR2;
+    const rcx = ccx + ncx * rRc;
+    const rcy = ccy + ncy * rRc;
+    const r1x = c1x + n1x * rR1;
+    const r1y = c1y + n1y * rR1;
 
     ctx.fillStyle = fillStyle;
     ctx.beginPath();
@@ -196,9 +210,9 @@
       ctx.lineTo(l2x, l2y);
     }
 
-    if (capEnd && (rL2 + rR2) > 0.9) {
-      const capReach = (rL2 + rR2) * 0.46;
-      ctx.quadraticCurveTo(p2.x + tx * capReach, p2.y + ty * capReach, r2x, r2y);
+    if (capEnd && (rL2 + rR2) > 0.7) {
+      const capReach = (rL2 + rR2) * 0.58;
+      ctx.quadraticCurveTo(c2x + tx * capReach, c2y + ty * capReach, r2x, r2y);
     } else {
       ctx.lineTo(r2x, r2y);
     }
@@ -214,10 +228,10 @@
 
   /**
    * Renders either a straight segment (p1 -> p2) or a C1-continuous quadratic Bezier
-   * spline segment (p1 -> pCtrl -> p2) with splatter-assimilated Sumi & Usuzumi ink physics.
+   * spline segment (p1 -> pCtrl -> p2) with authentic multi-bristle Sumi/Usuzumi/Shu physics.
    * When `dualBuf` (`{ haloCtx, coreCtx }`) is provided by BrushEngine, draws 100% opaque
-   * silhouettes onto the stroke's halo & core layers so stroke-wide compositing eliminates
-   * ALL segment overlap banding and half-moon caps.
+   * silhouettes onto the stroke's halo & core layers so stroke-wide Washi-tooth compositing
+   * eliminates ALL segment overlap banding while preserving real paper grain.
    */
   function renderStrokeSegment(
     ctx,
@@ -230,7 +244,8 @@
     pCtrl = null,
     nStart = null,
     nEnd = null,
-    dualBuf = null
+    dualBuf = null,
+    arcLen = 0
   ) {
     ctx.save();
     ctx.lineCap = 'round';
@@ -292,41 +307,49 @@
     }
 
     if (tool === 'gold') {
-      ctx.strokeStyle = 'rgba(184, 138, 36, 0.35)';
-      ctx.lineWidth = width * 1.24;
-      ctx.beginPath();
-      tracePathOrQuad(ctx, p1.x, p1.y, p2.x, p2.y, cx, cy, hasCtrl);
-      ctx.stroke();
+      const w1g = (p1 && typeof p1.w === 'number') ? p1.w : width;
+      const w2g = (p2 && typeof p2.w === 'number') ? p2.w : width;
+      const wCg = (pCtrl && typeof pCtrl.w === 'number') ? pCtrl.w : (w1g + w2g) * 0.5;
+      const r1g = Math.max(0.5, w1g * 0.5);
+      const rCg = Math.max(0.5, wCg * 0.5);
+      const r2g = Math.max(0.4, w2g * 0.5);
+      const capG = Boolean(p2 && p2.capEnd);
 
-      ctx.strokeStyle = '#d8b038';
-      ctx.lineWidth = width * 0.85;
-      ctx.beginPath();
-      tracePathOrQuad(ctx, p1.x, p1.y, p2.x, p2.y, cx, cy, hasCtrl);
-      ctx.stroke();
-
-      const highlightOffset = width * 0.16;
-      ctx.strokeStyle = '#fff0a8';
-      ctx.lineWidth = Math.max(1.2, width * 0.32);
-      ctx.beginPath();
-      tracePathOrQuad(
-        ctx,
-        p1.x + n1x * highlightOffset,
-        p1.y + n1y * highlightOffset,
-        p2.x + n2x * highlightOffset,
-        p2.y + n2y * highlightOffset,
-        cx + ncx * highlightOffset,
-        cy + ncy * highlightOffset,
-        hasCtrl
+      // Soft warm gold halo
+      fillOffsetRibbon(
+        ctx, p1, p2, cx, cy, hasCtrl, n1x, n1y, ncx, ncy, n2x, n2y,
+        0, 0, 0,
+        r1g * 1.24, r1g * 1.24, rCg * 1.24, rCg * 1.24, r2g * 1.24, r2g * 1.24,
+        'rgba(184, 138, 36, 0.32)', 0.7, capG
       );
-      ctx.stroke();
+      // Organic metallic gold body
+      fillOffsetRibbon(
+        ctx, p1, p2, cx, cy, hasCtrl, n1x, n1y, ncx, ncy, n2x, n2y,
+        0, 0, 0,
+        r1g * (0.9 + sumiWaveLeft(p1.x, p1.y) * 0.45), r1g * (0.9 + sumiWaveRight(p1.x, p1.y) * 0.45),
+        rCg * (0.9 + sumiWaveLeft(cx, cy) * 0.45), rCg * (0.9 + sumiWaveRight(cx, cy) * 0.45),
+        r2g * (0.9 + sumiWaveLeft(p2.x, p2.y) * 0.45), r2g * (0.9 + sumiWaveRight(p2.x, p2.y) * 0.45),
+        '#d8b038', 0.7, capG
+      );
+      // Shimmering brushed gold-leaf highlight filament
+      const hiOff = width * 0.16;
+      fillOffsetRibbon(
+        ctx, p1, p2, cx, cy, hasCtrl, n1x, n1y, ncx, ncy, n2x, n2y,
+        hiOff, hiOff, hiOff,
+        Math.max(0.6, r1g * 0.28), Math.max(0.6, r1g * 0.28),
+        Math.max(0.6, rCg * 0.28), Math.max(0.6, rCg * 0.28),
+        Math.max(0.5, r2g * 0.24), Math.max(0.5, r2g * 0.24),
+        '#fff0a8', 0.6, capG
+      );
 
-      const hash = Math.abs(Math.sin(p1.x * 0.19 + p1.y * 0.31));
-      if (hash > 0.35) {
-        const gx = p2.x + (hash - 0.5) * width * 1.2;
-        const gy = p2.y + ((hash * 7) % 1 - 0.5) * width * 1.2;
-        ctx.fillStyle = hash > 0.68 ? '#fff9d2' : '#cfa32b';
+      // Gold leaf flecks
+      const hash = detCoordHash(p1.x * 0.73, p2.y * 0.91, 5.2);
+      if (hash > 0.30) {
+        const gx = cx + ncx * ((hash - 0.5) * width * 1.45);
+        const gy = cy + ncy * ((hash - 0.5) * width * 1.45);
+        ctx.fillStyle = hash > 0.65 ? '#fff9d2' : '#cfa32b';
         ctx.beginPath();
-        ctx.arc(gx, gy, Math.max(1.0, width * 0.14), 0, Math.PI * 2);
+        ctx.arc(gx, gy, Math.max(0.9, width * 0.12), 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -334,12 +357,12 @@
       return;
     }
 
-    // Continuous per-vertex widths for silky brush tapering across segment midpoints
+    // Continuous per-vertex widths (steady at selected size during live draw,
+    // while preserving stored point widths on legacy samples & V2 shared strokes)
     const w1 = (p1 && typeof p1.w === 'number') ? p1.w : width;
     const w2 = (p2 && typeof p2.w === 'number') ? p2.w : width;
     const wCtrl = (pCtrl && typeof pCtrl.w === 'number') ? pCtrl.w : (w1 + w2) * 0.5;
-    const wAvg = (w1 + w2) * 0.5;
-    const capEnd = Boolean(p2 && p2.capEnd);
+    const wAvg = Math.max(1.2, (w1 + w2) * 0.5);
 
     const haloCtx = dualBuf ? dualBuf.haloCtx : ctx;
     const coreCtx = dualBuf ? dualBuf.coreCtx : ctx;
@@ -351,201 +374,192 @@
     const coreColor = dualBuf
       ? (isShu ? '#c82e1a' : '#0c0c10')
       : (isShu ? '#c82e1a' : (isUsuzumi ? 'rgba(16, 16, 22, 0.24)' : '#0c0c10'));
-    const seamPad = dualBuf || !isUsuzumi ? 0.85 : 0.06;
 
-    // 1. Stationary Contact ("起筆" / Single-Tap Blotch): organic splashed ink drop + spikes
-    if (dist < 0.75) {
-      const r0 = Math.max(0.85, w1 * 0.54);
-      const haloScale = isUsuzumi ? 1.32 : 1.22;
-      drawOrganicInkDrop(haloCtx, p1.x, p1.y, r0 * haloScale, haloColor, 2.3);
-      drawOrganicInkDrop(coreCtx, p1.x, p1.y, r0 * 1.04, coreColor, 0.5);
+    /**
+     * Stamps a single high-density Splatter-DNA ink cluster at (sx, sy) with radius r
+     * oriented along tangent angle `ang`:
+     * - Organic irregular ink-blob core (dense & uninterrupted so every size draws cleanly)
+     * - Layered directional teardrop ink shards (exact visual DNA of splat-engine.js)
+     * - Subtle nearby micro-flecks so the stroke edge fuses seamlessly into the initial splatter
+     */
+    const stampSplatterCluster = (sx, sy, localW, ang, nx, ny, seedVal, isCap = false) => {
+      const r = Math.max(0.8, localW * 0.5);
+      const hBase = detCoordHash(sx * 0.89 + seedVal * 1.73, sy * 0.97 - seedVal * 1.31, 11.4);
+      const h2 = detCoordHash(sx * 1.13 - seedVal * 0.61, sy * 0.79 + seedVal * 1.49, 23.7);
 
-      if (w1 >= 7.0) {
-        const spikeN = w1 >= 16 ? 3 : 2;
-        for (let s = 0; s < spikeN; s++) {
-          const hSat = detCoordHash(p1.x + s * 11.3, p1.y - s * 7.9, 9.1 + s);
-          if (hSat > 0.28) {
-            const ang = hSat * Math.PI * 2;
-            const anchorR = r0 * 0.55;
-            const spikeLen = r0 * (0.95 + ((hSat * 7) % 1) * 1.15);
-            const bend = (((hSat * 13) % 1) - 0.5) * r0 * 0.55;
-            drawSplatSpike(
-              coreCtx,
-              p1.x + Math.cos(ang) * anchorR,
-              p1.y + Math.sin(ang) * anchorR,
-              Math.max(0.75, r0 * 0.28),
-              spikeLen,
-              ang,
-              bend,
-              coreColor,
-              haloCtx,
-              haloColor
-            );
-          }
-        }
-      }
-      ctx.restore();
-      return;
-    }
+      // 1. Dense irregular organic ink-blob spine:
+      //    Fine/small sizes stay continuously packed; medium/thick sizes modulate blob rhythm
+      //    slightly so layered splatter shards & tiny Echizen Washi crevices breathe naturally
+      //    inside the stroke (matching splat-engine's dense clusters instead of a solid marker bar!).
+      const isFine = localW < 4.6;
+      const isMedium = localW >= 4.6 && localW < 10.0;
+      const isThick = localW >= 18.0;
 
-    // Spatial organic edge modulation (100% seamless across shared midpoints because
-    // both width and wave evaluate strictly at the shared vertex coordinates!)
-    const amp1 = Math.min(1.0, Math.max(0.32, w1 / 9.5));
-    const ampc = Math.min(1.0, Math.max(0.32, wCtrl / 9.5));
-    const amp2 = Math.min(1.0, Math.max(0.32, w2 / 9.5));
+      const organicBreath = 1 + (sumiWaveLeft(sx, sy) + sumiWaveRight(sx, sy)) * (isFine ? 0.14 : 0.34);
+      const effR = r * organicBreath;
 
-    const wl1 = 1 + sumiWaveLeft(p1.x, p1.y) * amp1;
-    const wr1 = 1 + sumiWaveRight(p1.x, p1.y) * amp1;
-    const wlc = 1 + sumiWaveLeft(cx, cy) * ampc;
-    const wrc = 1 + sumiWaveRight(cx, cy) * ampc;
-    const wl2 = 1 + sumiWaveLeft(p2.x, p2.y) * amp2;
-    const wr2 = 1 + sumiWaveRight(p2.x, p2.y) * amp2;
+      const placeCoreBlob = isFine || isMedium || hBase > 0.24 || isCap;
+      if (placeCoreBlob) {
+        const bh = detCoordHash(sx + 17.3, sy - 13.7, seedVal * 0.37 + 5.1);
+        const lateralShift = (bh - 0.5) * effR * (isFine ? 0.14 : (isThick ? 0.42 : 0.30));
+        const fwdShift = (((bh * 7) % 1) - 0.5) * effR * 0.32;
+        const bx = sx + nx * lateralShift + Math.cos(ang) * fwdShift;
+        const by = sy + ny * lateralShift + Math.sin(ang) * fwdShift;
 
-    // Miter-corrected control-point radius prevents outer-curve pinching on tight turns
-    const miter = hasCtrl ? Math.min(1.38, 2 / Math.max(1.45, ncLen)) : 1.0;
+        const rxScale = isFine ? (0.94 + bh * 0.24) : (isThick ? (0.56 + bh * 0.32) : (0.68 + bh * 0.28));
+        const ryScale = isFine ? (0.76 + ((bh * 11) % 1) * 0.22) : (isThick ? (0.36 + ((bh * 11) % 1) * 0.24) : (0.48 + ((bh * 11) % 1) * 0.22));
+        const bRot = ang + (bh - 0.5) * (isFine ? 0.45 : 0.85);
+        const jitter = isFine ? 0.22 : (isMedium ? 0.30 : 0.38);
 
-    const r1 = Math.max(0.42, w1 * 0.5);
-    const rc = Math.max(0.42, wCtrl * 0.5) * miter;
-    const r2 = Math.max(0.32, w2 * 0.5);
+        const rx = Math.max(0.75, effR * rxScale);
+        const ry = Math.max(0.55, effR * ryScale);
+        const haloScale = isUsuzumi ? 1.24 : 1.18;
 
-    const speedFactor = Math.min(1, Math.max(0, (dist - 10) / 26));
-    const fwdAngle = Math.atan2(-n2x, n2y);
-
-    // A. Outer wet nijimi bleed ribbon (wider on diluted usuzumi water wash)
-    const nijimiScale = isUsuzumi ? 1.32 : 1.20;
-    fillOrganicRibbon(
-      haloCtx, p1, p2, cx, cy, hasCtrl, n1x, n1y, ncx, ncy, n2x, n2y,
-      r1 * wl1 * nijimiScale, r1 * wr1 * nijimiScale,
-      rc * wlc * nijimiScale, rc * wrc * nijimiScale,
-      r2 * wl2 * nijimiScale, r2 * wr2 * nijimiScale,
-      haloColor,
-      dualBuf ? 0.9 : 0.04,
-      capEnd
-    );
-
-    // B. Primary organic liquid ink core ribbon (100% vertex-continuous — zero segment notches!)
-    fillOrganicRibbon(
-      coreCtx, p1, p2, cx, cy, hasCtrl, n1x, n1y, ncx, ncy, n2x, n2y,
-      r1 * wl1, r1 * wr1,
-      rc * wlc, rc * wrc,
-      r2 * wl2, r2 * wr2,
-      coreColor,
-      seamPad,
-      capEnd
-    );
-
-    // C. Continuous wandering bristle filament (purely coordinate-driven offset so adjacent
-    //    segments connect seamlessly while adding authentic hand-brushed asymmetry)
-    if (wAvg >= 4.8) {
-      const filSwell1 = Math.sin(p1.x * 0.071 - p1.y * 0.063) * 1.18;
-      const filSwellC = Math.sin(cx * 0.071 - cy * 0.063) * 1.18;
-      const filSwell2 = Math.sin(p2.x * 0.071 - p2.y * 0.063) * 1.18;
-      const fHalf1 = r1 * 0.24;
-      const fHalfC = rc * 0.24;
-      const fHalf2 = r2 * 0.24;
-      fillOrganicRibbon(
-        coreCtx, p1, p2, cx, cy, hasCtrl, n1x, n1y, ncx, ncy, n2x, n2y,
-        fHalf1 - r1 * filSwell1 * 0.65, fHalf1 + r1 * filSwell1 * 0.65,
-        fHalfC - rc * filSwellC * 0.65, fHalfC + rc * filSwellC * 0.65,
-        fHalf2 - r2 * filSwell2 * 0.65, fHalf2 + r2 * filSwell2 * 0.65,
-        coreColor,
-        seamPad,
-        false
-      );
-    }
-
-    // D. Splatter-Assimilated Texture ("バーンってやった墨のテイスト"):
-    //    Irregular liquid ink blotch swells + curved razor-sharp directional bristle spikes
-    //    + flying satellite ink teardrops (suppressed on size 3 fine detail brush!)
-    if (wAvg >= 5.2 && dist > 2.2) {
-      const texHash = detCoordHash(p1.x * 1.17 + p2.x * 0.83, p1.y * 0.91 + p2.y * 1.09, 17.3);
-
-      // D1. Irregular pooled liquid ink blob fused off-center along medium/thick strokes
-      if (wAvg >= 8.0 && texHash > 0.44) {
-        const bSide = ((texHash * 11) % 1) > 0.5 ? 1 : -1;
-        const bOff = (rc * (0.28 + ((texHash * 7) % 1) * 0.48)) * bSide;
-        const bRad = rc * (0.58 + ((texHash * 19) % 1) * 0.46);
-        const bx = cx + ncx * bOff;
-        const by = cy + ncy * bOff;
-        drawOrganicInkDrop(haloCtx, bx, by, bRad * (isUsuzumi ? 1.28 : 1.18), haloColor, texHash * 10);
-        drawOrganicInkDrop(coreCtx, bx, by, bRad, coreColor, texHash * 6.3);
+        drawOrganicInkBlob(haloCtx, bx, by, rx * haloScale, ry * haloScale, bRot, haloColor, seedVal + 2.9, jitter);
+        drawOrganicInkBlob(coreCtx, bx, by, rx, ry, bRot, coreColor, seedVal + 4.3, jitter);
       }
 
-      // D2. Attached splat-engine bristle spikes flaring outward along brush momentum
-      const spikeDensity = Math.max(1, Math.min(3, Math.ceil(dist / 9.5)));
-      for (let k = 0; k < spikeDensity; k++) {
-        const kh = detCoordHash(p1.x + k * 19.7, p2.y - k * 13.1, 29.4 + k);
-        const spikeThresh = wAvg >= 10 ? 0.30 : 0.52;
-        if (kh > spikeThresh) {
-          const u = (k + 0.35 + ((kh * 5) % 1) * 0.3) / spikeDensity;
-          const mt = 1 - u;
-          const bx = hasCtrl
-            ? (mt * mt * p1.x + 2 * mt * u * cx + u * u * p2.x)
-            : (p1.x + (p2.x - p1.x) * u);
-          const by = hasCtrl
-            ? (mt * mt * p1.y + 2 * mt * u * cy + u * u * p2.y)
-            : (p1.y + (p2.y - p1.y) * u);
-          const side = ((kh * 17) % 1) > 0.5 ? 1 : -1;
-          const localR = r1 * (1 - u) + r2 * u;
-          const anchorDist = localR * (0.48 + ((kh * 13) % 1) * 0.36);
-          const flareAngle = fwdAngle + side * (0.14 + ((kh * 23) % 1) * 0.52);
-          const spikeLen = (3.5 + wAvg * (0.48 + ((kh * 31) % 1) * 0.78)) * (0.82 + speedFactor * 0.55);
-          const spikeBaseR = Math.max(0.75, Math.min(3.6, localR * (0.22 + ((kh * 19) % 1) * 0.22)));
-          const bend = ((((kh * 37) % 1) - 0.5) * 2) * (spikeLen * 0.22);
+      // 2. Densely layered directional teardrop ink shards (exact splat-engine.js visual DNA!)
+      //    Scales shard count & grain proportionally across all 4 sizes so 極細〜太筆 share one ink world.
+      const shardCount = isFine ? 2 : (isMedium ? 3 : (isThick ? 6 : 5));
+      const spreadFrac = isFine ? 0.56 : (isMedium ? 0.78 : (isThick ? 0.98 : 0.90));
+      const angleSpread = isFine ? 0.20 : (isMedium ? 0.28 : (isThick ? 0.38 : 0.32));
 
-          drawSplatSpike(
-            coreCtx,
-            bx + ncx * (side * anchorDist),
-            by + ncy * (side * anchorDist),
-            spikeBaseR,
-            spikeLen,
-            flareAngle,
-            bend,
-            coreColor,
-            haloCtx,
-            haloColor
-          );
-        }
-      }
+      for (let k = 0; k < shardCount; k++) {
+        const kh = detCoordHash(sx * 1.27 + k * 23.1, sy * 0.83 - k * 19.7, seedVal * 0.53 + k * 7.3);
+        const kh2 = detCoordHash(sx * 0.77 - k * 11.9, sy * 1.19 + k * 17.3, seedVal * 0.41 + k * 3.9);
 
-      // D3. Flying satellite ink teardrops & fine sumi mist specks outside the stroke edge
-      const flyHash = detCoordHash(p2.x * 1.41 - p1.y * 0.73, p1.x * 0.67 + p2.y * 1.29, 43.9);
-      const flyThresh = wAvg >= 10 ? (dist > 10 ? 0.36 : 0.50) : 0.64;
-      if (flyHash > flyThresh) {
-        const side = ((flyHash * 19) % 1) > 0.5 ? 1 : -1;
-        const edgeR = side > 0 ? (rc * wrc) : (rc * wlc);
-        const radialGap = edgeR + 2.2 + ((flyHash * 29) % 1) * (wAvg * 0.85 + speedFactor * 9.5);
-        const sx = cx + ncx * (side * radialGap);
-        const sy = cy + ncy * (side * radialGap);
-        const dropR = Math.max(0.7, Math.min(2.7, wAvg * (0.07 + ((flyHash * 31) % 1) * 0.09)));
-        const dropLen = dropR * (2.2 + ((flyHash * 13) % 1) * 2.4 + speedFactor * 1.6);
-        const dropAng = fwdAngle + side * (0.10 + ((flyHash * 17) % 1) * 0.48);
+        // On thick strokes, skip ~14% of outer edge shards so crisp organic Washi notches appear
+        // exactly like the edge of the initial splatter (while inner shards keep the line 100% solid!)
+        const lane = shardCount === 1 ? 0 : ((k / (shardCount - 1)) * 2 - 1);
+        if (isThick && Math.abs(lane) > 0.7 && kh < 0.16) continue;
+
+        const latOff = (lane * spreadFrac + (kh - 0.5) * 0.38) * effR;
+        const alongOff = (kh2 - 0.5) * effR * (isCap ? 0.45 : 0.85);
+
+        const px = sx + nx * latOff + Math.cos(ang) * alongOff;
+        const py = sy + ny * latOff + Math.sin(ang) * alongOff;
+
+        // Mix forward & occasional reverse shards just like flung ink streaks
+        const flipDir = !isFine && ((kh * 13) % 1) > 0.76 ? Math.PI : 0;
+        const sAngle = ang + flipDir + (kh2 - 0.5) * 2 * angleSpread;
+
+        const headR = isFine
+          ? Math.max(0.55, r * (0.42 + kh * 0.32))
+          : (isMedium
+            ? Math.max(0.85, r * (0.28 + kh * 0.26))
+            : Math.max(1.1, Math.min(3.9, r * (0.15 + kh * 0.17))));
+        const sLen = isFine
+          ? Math.max(2.2, headR * (2.6 + kh2 * 1.8))
+          : Math.min(25.0, Math.max(4.0, headR * (3.4 + kh2 * 2.8)));
+        const bend = (((kh * 19) % 1) - 0.5) * Math.min(4.8, sLen * 0.24);
 
         drawSplatSpike(
           coreCtx,
-          sx,
-          sy,
-          dropR,
-          dropLen,
-          dropAng,
-          (((flyHash * 23) % 1) - 0.5) * 2.5,
+          px,
+          py,
+          headR,
+          sLen,
+          sAngle,
+          bend,
           coreColor,
-          dropR >= 1.3 ? haloCtx : null,
+          headR >= 1.75 ? haloCtx : null,
           haloColor
         );
+      }
 
-        // Extra tiny round sumi mist speck for medium/thick brushes
-        if (wAvg >= 9 && ((flyHash * 41) % 1) > 0.42) {
-          const speckDist = radialGap + 3.5 + ((flyHash * 47) % 1) * (wAvg * 0.65);
-          const mx = p2.x + n2x * (side * speckDist);
-          const my = p2.y + n2y * (side * speckDist);
-          const mr = Math.max(0.65, Math.min(1.65, wAvg * 0.065));
+      // 3. Subtle splatter-assimilated micro-flecks hugging the outer silhouette
+      if (!isFine && hBase > (isMedium ? 0.58 : 0.34)) {
+        const side = h2 > 0.5 ? 1 : -1;
+        const gap = effR * (1.02 + ((hBase * 17) % 1) * (isThick ? 0.72 : 0.52));
+        const fx = sx + nx * (side * gap) + Math.cos(ang) * ((h2 - 0.5) * effR * 0.7);
+        const fy = sy + ny * (side * gap) + Math.sin(ang) * ((h2 - 0.5) * effR * 0.7);
+        const fleckR = Math.max(0.55, Math.min(2.0, r * (0.10 + ((hBase * 29) % 1) * 0.11)));
+        const fleckLen = Math.min(12.0, fleckR * (2.6 + ((h2 * 13) % 1) * 2.6));
+        const fleckAng = ang + side * (0.04 + ((hBase * 23) % 1) * 0.28);
+
+        drawSplatSpike(
+          coreCtx,
+          fx,
+          fy,
+          fleckR,
+          fleckLen,
+          fleckAng,
+          (((h2 * 31) % 1) - 0.5) * 1.6,
+          coreColor,
+          null,
+          null
+        );
+
+        if (localW >= 10 && ((hBase * 37) % 1) > 0.42) {
+          const speckGap = gap + 1.8 + ((h2 * 41) % 1) * (r * 0.52);
+          const mx = sx + nx * (side * speckGap);
+          const my = sy + ny * (side * speckGap);
+          const mr = Math.max(0.5, Math.min(1.4, r * 0.088));
           coreCtx.fillStyle = coreColor;
           coreCtx.beginPath();
           coreCtx.arc(mx, my, mr, 0, Math.PI * 2);
           coreCtx.fill();
         }
       }
+    };
+
+    // 1. Touch-Down / Single Tap: stamp one organic Splatter-DNA cluster (no artificial starburst spikes!)
+    if (dist < 0.75) {
+      const tapAng = detCoordHash(p1.x, p1.y, 1.7) * Math.PI * 2;
+      const tnx = -Math.sin(tapAng);
+      const tny = Math.cos(tapAng);
+      stampSplatterCluster(p1.x, p1.y, w1, tapAng, tnx, tny, 0.5, true);
+      ctx.restore();
+      return;
+    }
+
+    // 2. March tightly along the quadratic Bezier spline stamping dense overlapping Splatter-DNA clusters
+    const stepPx = Math.max(1.35, Math.min(4.2, wAvg * 0.24));
+    const steps = Math.min(48, Math.max(1, Math.ceil(dist / stepPx)));
+    const capEnd = Boolean(p2 && p2.capEnd);
+
+    for (let i = 0; i < steps; i++) {
+      const u = (i + 0.5) / steps;
+      const mt = 1 - u;
+
+      let sx;
+      let sy;
+      let tx;
+      let ty;
+      let localW;
+
+      if (hasCtrl) {
+        sx = mt * mt * p1.x + 2 * mt * u * cx + u * u * p2.x;
+        sy = mt * mt * p1.y + 2 * mt * u * cy + u * u * p2.y;
+        tx = 2 * mt * (cx - p1.x) + 2 * u * (p2.x - cx);
+        ty = 2 * mt * (cy - p1.y) + 2 * u * (p2.y - cy);
+        localW = mt * mt * w1 + 2 * mt * u * wCtrl + u * u * w2;
+      } else {
+        sx = p1.x + (p2.x - p1.x) * u;
+        sy = p1.y + (p2.y - p1.y) * u;
+        tx = p2.x - p1.x;
+        ty = p2.y - p1.y;
+        localW = w1 + (w2 - w1) * u;
+      }
+
+      const tLen = Math.hypot(tx, ty);
+      let ang;
+      let nx;
+      let ny;
+      if (tLen > 0.001) {
+        ang = Math.atan2(ty, tx);
+        nx = -ty / tLen;
+        ny = tx / tLen;
+      } else {
+        ang = Math.atan2(-n2x, n2y);
+        nx = n2x;
+        ny = n2y;
+      }
+
+      const sDist = arcLen + u * dist;
+      const stampIdx = Math.floor(sDist / stepPx);
+      stampSplatterCluster(sx, sy, localW, ang, nx, ny, stampIdx * 1.13 + i * 0.17, capEnd && i === steps - 1);
     }
 
     ctx.restore();
@@ -553,7 +567,8 @@
 
   /**
    * Converts raw stroke points into C1-continuous midpoint quadratic Bezier segments
-   * for silky-smooth curves without polygonal corners or bristle gaps.
+   * with cumulative arc-length (`arcLen`) so live draw, undo/redo, timelapse replay,
+   * and quiz playback produce 100% identical kasure ink depletion.
    */
   function buildSplineSegments(stroke) {
     const pts = stroke && stroke.points;
@@ -562,24 +577,29 @@
     const startPt0 = { x: pts[0].x, y: pts[0].y, w: pts[0].w, strokeStart: true, capEnd: pts.length === 1 };
 
     if (pts.length === 1) {
-      return [{ tool, p1: startPt0, p2: startPt0, w: pts[0].w, pCtrl: null, nStart: null, nEnd: null }];
+      return [{ tool, p1: startPt0, p2: startPt0, w: pts[0].w, pCtrl: null, nStart: null, nEnd: null, arcLen: 0 }];
     }
     if (pts.length === 2) {
       const n = computeUnitNormal(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
       const endPt = { x: pts[1].x, y: pts[1].y, w: pts[1].w, capEnd: true };
       return [
-        { tool, p1: startPt0, p2: startPt0, w: pts[0].w, pCtrl: null, nStart: null, nEnd: null },
-        { tool, p1: pts[0], p2: endPt, w: pts[1].w, pCtrl: null, nStart: n, nEnd: n }
+        { tool, p1: startPt0, p2: startPt0, w: pts[0].w, pCtrl: null, nStart: null, nEnd: null, arcLen: 0 },
+        { tool, p1: pts[0], p2: endPt, w: pts[1].w, pCtrl: null, nStart: n, nEnd: n, arcLen: n.dist }
       ];
     }
 
     const segments = [
-      // Preserve initial brush contact dot ("起筆") identically to live pointerdown
-      { tool, p1: startPt0, p2: startPt0, w: pts[0].w, pCtrl: null, nStart: null, nEnd: null }
+      // Preserve initial brush contact press ("起筆") identically to live pointerdown
+      { tool, p1: startPt0, p2: startPt0, w: pts[0].w, pCtrl: null, nStart: null, nEnd: null, arcLen: 0 }
     ];
     const normals = [];
+    const cumDists = [0];
+    let runningDist = 0;
     for (let i = 0; i < pts.length - 1; i++) {
-      normals.push(computeUnitNormal(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y));
+      const n = computeUnitNormal(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
+      normals.push(n);
+      runningDist += n.dist;
+      cumDists.push(runningDist);
     }
 
     // First half-segment: pts[0] -> midpoint(pts[0], pts[1])
@@ -595,7 +615,8 @@
       w: firstMid.w,
       pCtrl: null,
       nStart: normals[0],
-      nEnd: normals[0]
+      nEnd: normals[0],
+      arcLen: cumDists[1] * 0.5
     });
 
     // Middle quadratic Bezier segments: mid(i-1, i) -> ctrl(pts[i]) -> mid(i, i+1)
@@ -617,11 +638,12 @@
         w: pts[i].w,
         pCtrl: pts[i],
         nStart: normals[i - 1],
-        nEnd: normals[i]
+        nEnd: normals[i],
+        arcLen: cumDists[i]
       });
     }
 
-    // Final half-segment: midpoint(last-1, last) -> pts[last] (with smooth rounded end cap)
+    // Final half-segment: midpoint(last-1, last) -> pts[last] (with split-hair harai cap)
     const lastIdx = pts.length - 1;
     const lastMid = {
       x: (pts[lastIdx - 1].x + pts[lastIdx].x) * 0.5,
@@ -641,10 +663,69 @@
       w: pts[lastIdx].w,
       pCtrl: null,
       nStart: normals[lastIdx - 1],
-      nEnd: normals[lastIdx - 1]
+      nEnd: normals[lastIdx - 1],
+      arcLen: cumDists[lastIdx]
     });
 
     return segments;
+  }
+
+  /**
+   * Generates a deterministic seamless 256×256 Echizen Washi paper-tooth alpha mask.
+   * When lightly subtracted (`destination-out`) from a stroke's masked core layer,
+   * handmade bamboo laid lines & mulberry fibers subtly peek through the ink so drawn
+   * strokes soak into the paper rather than sitting on top like flat digital vectors.
+   */
+  function buildWashiToothPattern(targetCtx) {
+    if (typeof document === 'undefined' || !targetCtx || typeof targetCtx.createPattern !== 'function') {
+      return null;
+    }
+    const tile = document.createElement('canvas');
+    const tileSize = 256;
+    tile.width = tileSize;
+    tile.height = tileSize;
+    const tCtx = tile.getContext('2d');
+    const rand = createSeededRandom(808081);
+
+    // Subtle horizontal sugeta (bamboo screen) laid ridges (period 6px matching splat-engine)
+    tCtx.strokeStyle = 'rgba(0, 0, 0, 0.24)';
+    tCtx.lineWidth = 1;
+    tCtx.beginPath();
+    for (let y = 0; y < tileSize; y += 6) {
+      tCtx.moveTo(0, y + 0.5);
+      tCtx.lineTo(tileSize, y + 0.5);
+    }
+    tCtx.stroke();
+
+    // Fine organic kozo mulberry pulp fibers (wrapped across tile edges for seamless tiling)
+    tCtx.lineCap = 'round';
+    for (let i = 0; i < 360; i++) {
+      const x = rand() * tileSize;
+      const y = rand() * tileSize;
+      const len = 3 + rand() * 14;
+      const ang = (rand() - 0.5) * 0.9 + (rand() > 0.7 ? Math.PI * 0.5 : 0);
+      const ex = x + Math.cos(ang) * len;
+      const ey = y + Math.sin(ang) * len;
+      tCtx.strokeStyle = `rgba(0, 0, 0, ${(0.16 + rand() * 0.42).toFixed(3)})`;
+      tCtx.lineWidth = 0.55 + rand() * 0.85;
+      tCtx.beginPath();
+      tCtx.moveTo(x, y);
+      tCtx.lineTo(ex, ey);
+      tCtx.stroke();
+    }
+
+    // Microscopic dry-paper pulp tooth pores
+    for (let p = 0; p < 240; p++) {
+      const px = rand() * tileSize;
+      const py = rand() * tileSize;
+      const pr = 0.45 + rand() * 1.15;
+      tCtx.fillStyle = `rgba(0, 0, 0, ${(0.18 + rand() * 0.46).toFixed(3)})`;
+      tCtx.beginPath();
+      tCtx.arc(px, py, pr, 0, Math.PI * 2);
+      tCtx.fill();
+    }
+
+    return targetCtx.createPattern(tile, 'repeat');
   }
 
   class BrushEngine {
@@ -663,8 +744,7 @@
       this.committedCtx = this.committedCanvas.getContext('2d');
       this.committedCount = 0;
 
-      // Dedicated offscreen stroke buffers for seamless stroke-wide Sumi & Usuzumi compositing
-      // (eliminates 100% of segment-overlap stripes, nijimi double-darkening, and half-moon caps)
+      // Dedicated offscreen stroke buffers for seamless stroke-wide Sumi/Usuzumi/Shu compositing
       this.strokeBaseCanvas = document.createElement('canvas');
       this.strokeBaseCanvas.width = CANVAS_SIZE;
       this.strokeBaseCanvas.height = CANVAS_SIZE;
@@ -680,6 +760,14 @@
       this.strokeCoreCanvas.height = CANVAS_SIZE;
       this.strokeCoreCtx = this.strokeCoreCanvas.getContext('2d');
 
+      // Reusable non-destructive Washi-tooth compositing scratch buffer
+      // (prevents cumulative over-erasing across live pointer frames!)
+      this.strokeMaskedCanvas = document.createElement('canvas');
+      this.strokeMaskedCanvas.width = CANVAS_SIZE;
+      this.strokeMaskedCanvas.height = CANVAS_SIZE;
+      this.strokeMaskedCtx = this.strokeMaskedCanvas.getContext('2d');
+      this.washiToothPattern = buildWashiToothPattern(this.strokeMaskedCtx);
+
       this.activeBufferedTool = null;
 
       // Sparse checkpoints: Map<strokeCount, HTMLCanvasElement>
@@ -693,6 +781,7 @@
       this.strokeBaseCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.strokeHaloCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.strokeCoreCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      this.strokeMaskedCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.activeBufferedTool = null;
       this.committedCount = 0;
       this.checkpoints.clear();
@@ -703,22 +792,40 @@
         targetCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
         targetCtx.drawImage(baseCanvas, 0, 0);
       }
+
+      // Non-destructively apply Echizen Washi paper-tooth micro-grain ONCE onto masked buffer
+      let coreSource = this.strokeCoreCanvas;
+      if (this.washiToothPattern && this.strokeMaskedCtx) {
+        const mCtx = this.strokeMaskedCtx;
+        mCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+        mCtx.globalCompositeOperation = 'source-over';
+        mCtx.globalAlpha = 1.0;
+        mCtx.drawImage(this.strokeCoreCanvas, 0, 0);
+        mCtx.save();
+        mCtx.globalCompositeOperation = 'destination-out';
+        mCtx.globalAlpha = tool === 'usuzumi' ? 0.20 : 0.32;
+        mCtx.fillStyle = this.washiToothPattern;
+        mCtx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+        mCtx.restore();
+        coreSource = this.strokeMaskedCanvas;
+      }
+
       targetCtx.save();
       if (tool === 'usuzumi') {
-        targetCtx.globalAlpha = 0.105;
+        targetCtx.globalAlpha = 0.11;
         targetCtx.drawImage(this.strokeHaloCanvas, 0, 0);
-        targetCtx.globalAlpha = 0.275;
-        targetCtx.drawImage(this.strokeCoreCanvas, 0, 0);
+        targetCtx.globalAlpha = 0.29;
+        targetCtx.drawImage(coreSource, 0, 0);
       } else {
         targetCtx.globalAlpha = 0.22;
         targetCtx.drawImage(this.strokeHaloCanvas, 0, 0);
         targetCtx.globalAlpha = 1.0;
-        targetCtx.drawImage(this.strokeCoreCanvas, 0, 0);
+        targetCtx.drawImage(coreSource, 0, 0);
       }
       targetCtx.restore();
     }
 
-    renderSegment(p1, p2, tool, width, targetCtx = this.drawCtx, pCtrl = null, nStart = null, nEnd = null) {
+    renderSegment(p1, p2, tool, width, targetCtx = this.drawCtx, pCtrl = null, nStart = null, nEnd = null, arcLen = 0) {
       const canDualBuffer =
         targetCtx === this.drawCtx &&
         (tool === 'sumi' || tool === 'usuzumi' || tool === 'shu') &&
@@ -746,7 +853,8 @@
           pCtrl,
           nStart,
           nEnd,
-          { haloCtx: this.strokeHaloCtx, coreCtx: this.strokeCoreCtx }
+          { haloCtx: this.strokeHaloCtx, coreCtx: this.strokeCoreCtx },
+          arcLen
         );
 
         this.compositeBufferedInkTo(this.drawCtx, tool, this.strokeBaseCanvas);
@@ -769,7 +877,8 @@
         pCtrl,
         nStart,
         nEnd,
-        null
+        null,
+        arcLen
       );
     }
 
@@ -777,12 +886,12 @@
      * Incrementally renders the latest C1-continuous midpoint quadratic Bezier spline segment
      * during live pointer movement.
      */
-    renderLiveSplineStep(pts, tool, targetCtx = this.drawCtx) {
+    renderLiveSplineStep(pts, tool, targetCtx = this.drawCtx, arcLen = 0) {
       const len = pts ? pts.length : 0;
       if (len === 0) return;
       if (len === 1) {
         const startPt = { x: pts[0].x, y: pts[0].y, w: pts[0].w, strokeStart: true };
-        this.renderSegment(startPt, startPt, tool, pts[0].w, targetCtx);
+        this.renderSegment(startPt, startPt, tool, pts[0].w, targetCtx, null, null, null, 0);
         return;
       }
       if (len === 2) {
@@ -792,7 +901,7 @@
           y: (pts[0].y + pts[1].y) * 0.5,
           w: (pts[0].w + pts[1].w) * 0.5
         };
-        this.renderSegment(pts[0], mid, tool, mid.w, targetCtx, null, n0, n0);
+        this.renderSegment(pts[0], mid, tool, mid.w, targetCtx, null, n0, n0, arcLen * 0.5);
         return;
       }
 
@@ -803,13 +912,13 @@
       const m2 = { x: (pB.x + pC.x) * 0.5, y: (pB.y + pC.y) * 0.5, w: (pB.w + pC.w) * 0.5 };
       const n1 = computeUnitNormal(pA.x, pA.y, pB.x, pB.y);
       const n2 = computeUnitNormal(pB.x, pB.y, pC.x, pC.y);
-      this.renderSegment(m1, m2, tool, pB.w, targetCtx, pB, n1, n2);
+      this.renderSegment(m1, m2, tool, pB.w, targetCtx, pB, n1, n2, Math.max(0, arcLen - n2.dist));
     }
 
     /**
      * Renders the closing half-segment from the last midpoint to the final point of a stroke.
      */
-    renderLiveSplineTail(pts, tool, targetCtx = this.drawCtx) {
+    renderLiveSplineTail(pts, tool, targetCtx = this.drawCtx, arcLen = 0) {
       const len = pts ? pts.length : 0;
       if (len === 1) {
         this.activeBufferedTool = null;
@@ -825,7 +934,7 @@
       };
       const finalPt = { x: pLast.x, y: pLast.y, w: pLast.w, capEnd: true };
       const nLast = computeUnitNormal(pPrev.x, pPrev.y, pLast.x, pLast.y);
-      this.renderSegment(lastMid, finalPt, tool, pLast.w, targetCtx, null, nLast, nLast);
+      this.renderSegment(lastMid, finalPt, tool, pLast.w, targetCtx, null, nLast, nLast, arcLen);
     }
 
     renderWholeStroke(stroke, targetCtx = this.drawCtx) {
@@ -858,7 +967,8 @@
             seg.pCtrl,
             seg.nStart,
             seg.nEnd,
-            dualBuf
+            dualBuf,
+            seg.arcLen || 0
           );
         }
 
@@ -868,7 +978,7 @@
 
       for (let i = 0; i < splineSegs.length; i++) {
         const seg = splineSegs[i];
-        this.renderSegment(seg.p1, seg.p2, seg.tool, seg.w, targetCtx, seg.pCtrl, seg.nStart, seg.nEnd);
+        this.renderSegment(seg.p1, seg.p2, seg.tool, seg.w, targetCtx, seg.pCtrl, seg.nStart, seg.nEnd, seg.arcLen || 0);
       }
     }
 
@@ -967,7 +1077,6 @@
       const dy = seg.p2.y - seg.p1.y;
       const moveDist = Math.hypot(dx, dy);
 
-      // Base resting angle (-62 deg) tilted dynamically by stroke movement vector
       let targetAngle = -Math.PI * 0.34;
       if (moveDist > 0.8) {
         const leanX = Math.max(-0.35, Math.min(0.35, -dx * 0.018));
@@ -1005,7 +1114,6 @@
       fxCtx.arc(x, y, rad, 0, Math.PI * 2);
       fxCtx.fill();
 
-      // Draw tapered calligraphy bristle cone ("穂先") + bamboo handle ("筆軸")
       const ux = Math.cos(handleAngle);
       const uy = Math.sin(handleAngle);
       const nx = -uy;
@@ -1017,7 +1125,6 @@
       const hx = x + ux * handleLen;
       const hy = y + uy * handleLen;
 
-      // Bristle cone from tip (x,y) to ferrule (fx,fy)
       fxCtx.fillStyle = seg.tool === 'gold'
         ? 'rgba(216, 176, 56, 0.9)'
         : (seg.tool === 'shu'
@@ -1030,7 +1137,6 @@
       fxCtx.closePath();
       fxCtx.fill();
 
-      // Bamboo brush shaft
       fxCtx.strokeStyle = 'rgba(58, 36, 20, 0.82)';
       fxCtx.lineWidth = 6.5;
       fxCtx.lineCap = 'round';
@@ -1039,7 +1145,6 @@
       fxCtx.lineTo(hx, hy);
       fxCtx.stroke();
 
-      // Vermilion lacquer ring at ferrule
       fxCtx.strokeStyle = 'rgba(217, 56, 30, 0.9)';
       fxCtx.lineWidth = 3;
       fxCtx.beginPath();

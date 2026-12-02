@@ -463,7 +463,7 @@
     async shareToSns() {
       const state = this.getState();
       const displayTitle = this.getMaskedDisplayTitle(state);
-      const shareUrl = this.buildQuizShareUrl ? this.buildQuizShareUrl() : window.location.href;
+      const shareUrl = this.buildQuizShareUrl ? await this.buildQuizShareUrl() : window.location.href;
       const shareText = `「見えたんよ、${displayTitle}が。」\n墨の飛沫から何が見えるか当ててみて！ #墨見立 #SUMIMITATE`;
 
       const outCanvas = this.buildFramedCanvasElement();
@@ -583,7 +583,9 @@
         }
       }
 
-      const origVideoHtml = this.saveVideoBtn ? this.saveVideoBtn.innerHTML : '';
+      const origVideoNodes = this.saveVideoBtn
+        ? Array.from(this.saveVideoBtn.childNodes).map((n) => n.cloneNode(true))
+        : [];
       state.isRecordingVideo = true;
       if (this.saveVideoBtn) {
         this.saveVideoBtn.disabled = true;
@@ -618,8 +620,8 @@
         state.isRecordingVideo = false;
         if (this.saveVideoBtn) {
           this.saveVideoBtn.disabled = false;
-          if (origVideoHtml) {
-            this.saveVideoBtn.innerHTML = origVideoHtml;
+          if (origVideoNodes.length > 0) {
+            this.saveVideoBtn.replaceChildren(...origVideoNodes.map((n) => n.cloneNode(true)));
           } else {
             this.saveVideoBtn.textContent = '動画保存';
           }
@@ -655,7 +657,8 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `sumi-mitate-${state.seed}.${ext}`;
+        const safeSeed = Math.max(0, Math.floor(Number(state.seed) || 0));
+        a.download = `sumi-mitate-${safeSeed}.${ext}`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 5000);
         this.showToast('音声つきタイムラプス動画を保存しました');
