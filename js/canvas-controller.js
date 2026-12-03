@@ -40,6 +40,42 @@
     return '溜め：軽やか（もう少し長押しで勢いUP）';
   }
 
+  /**
+   * Evaluates a completed multi-touch tap gesture (strictly separated from pinch/pan).
+   * Returns 'undo' for crisp 2-finger tap, 'redo' for crisp 3-finger tap, else null.
+   */
+  function evaluateMultiTouchTapGesture(gesture, now) {
+    if (!gesture || gesture.moved) return null;
+    const elapsed = Math.max(0, Number(now) - Number(gesture.startTime));
+    if (gesture.maxCount === 2 && elapsed <= 320) return 'undo';
+    if (gesture.maxCount === 3 && elapsed <= 360) return 'redo';
+    return null;
+  }
+
+  /**
+   * Computes true viewport diameter (px) of the live brush ring cursor.
+   */
+  function computeBrushCursorDiameterPx(brushSize, tool, housingWidth, zoomActive, zoomScale) {
+    const baseSize = Math.max(1, Number(brushSize) || 13);
+    const effectiveSize = tool === 'eraser' ? baseSize * 1.15 : baseSize;
+    const widthPx = Math.max(1, Number(housingWidth) || CANVAS_SIZE);
+    const zoomMult = zoomActive ? Math.max(1, Number(zoomScale) || 1) : 1;
+    return Math.max(8, effectiveSize * (widthPx / CANVAS_SIZE) * zoomMult);
+  }
+
+  /**
+   * Determines whether a pointerdown event should pan the zoomed viewport instead of drawing.
+   * Supports explicit Move toggle, PC Middle-button drag, and PC Shift+Left-drag while zoomed.
+   */
+  function shouldStartQuickPan(evt, state) {
+    if (!state || !state.zoomActive) return false;
+    if (state.zoomDragMode) return true;
+    if (!evt || evt.pointerType === 'touch') return false;
+    if (evt.button === 1) return true;
+    if (evt.shiftKey && (evt.button === 0 || evt.button === undefined)) return true;
+    return false;
+  }
+
   function createCanvasController(deps) {
     const {
       state,
@@ -49,7 +85,8 @@
       showToast,
       scheduleDraftSave,
       onSlamTriggered,
-      onStrokesChanged
+      onStrokesChanged,
+      onBeforeDrawStart
     } = deps;
 
     const {
@@ -73,6 +110,7 @@
       undoBtn,
       redoBtn,
       prevInkBtn,
+      clearStrokesBtn,
       slamBtn,
       slamSubHint
     } = dom;
@@ -89,6 +127,9 @@
     let buttonChargeStartAt = 0;
     let buttonChargeRafId = null;
     let buttonHandledViaPointer = false;
+    let multiTouchTap = null;
+    let isShiftPanKeyHeld = false;
+    const lastHoverClient = { x: 0, y: 0, inside: false };
 
     function invalidateHousingRect() {
       cachedHousingRect = null;
@@ -187,6 +228,7 @@
       if (undoBtn) undoBtn.disabled = state.strokes.length === 0;
       if (redoBtn) redoBtn.disabled = state.redoStack.length === 0;
       if (prevInkBtn) prevInkBtn.disabled = state.seedHistory.length === 0;
+      if (clearStrokesBtn) clearStrokesBtn.disabled = state.strokes.length === 0;
       if (dom.openRevealBtn) {
         dom.openRevealBtn.classList.toggle('is-standby', state.strokes.length === 0);
       }
@@ -220,8 +262,9 @@
         if (zoomToggleBtn) zoomToggleBtn.classList.remove('active-toggle');
         if (zoomBtnLabel) zoomBtnLabel.textContent = '拡大';
         state.zoomDragMode = false;
+        isShiftPanKeyHeld = false;
         if (zoomPanDragBtn) zoomPanDragBtn.classList.remove('active');
-        drawCanvas.classList.remove('pan-cursor');
+        syncPanCursorUI();
         return;
       }
 
@@ -242,6 +285,7 @@
       const tyPct = -clampedY * panSpanPct;
       canvasZoomStage.style.transform = `scale(${s.toFixed(3)}) translate(${txPct.toFixed(2)}%, ${tyPct.toFixed(2)}%)`;
       updateZoomCellActiveUI();
+      syncPanCursorUI();
     }
 
     function setCanvasRotation(deg, showPulse = true) {
@@ -260,15 +304,16 @@
       }
       if (rotationIndicatorLabel) rotationIndicatorLabel.textContent = `${state.rotation}°`;
       if (rotationIndicatorPill) {
-        rotationIndicatorPill.classList.toggle('visible', state.rotation !== 0 || showPulse);
-        if (showPulse) {
+        const showIndicator = state.phase === 'drawing' && (state.rotation !== 0 || showPulse);
+        rotationIndicatorPill.classList.toggle('visible', showIndicator);
+        if (showPulse && state.phase === 'drawing') {
           rotationIndicatorPill.classList.remove('pulse');
           void rotationIndicatorPill.offsetWidth;
           rotationIndicatorPill.classList.add('pulse');
           if (rotatePulseTimer) clearTimeout(rotatePulseTimer);
           rotatePulseTimer = setTimeout(() => {
             rotationIndicatorPill.classList.remove('pulse');
-            if (state.rotation === 0) {
+            if (state.rotation === 0 || state.phase !== 'drawing') {
               rotationIndicatorPill.classList.remove('visible');
             }
           }, 900);
@@ -291,7 +336,7 @@
 
     function rotateCanvasBy90() {
       if (state.isRecordingVideo) return;
-      if (state.phase !== 'drawing' && state.phase !== 'showcase') return;
+      if (state.phase !== 'drawing') return;
       const nextDeg = (state.rotation + 90) % 360;
       setCanvasRotation(nextDeg, true);
     }
@@ -311,23 +356,65 @@
       );
     }
 
-    function updateTouchCursorOverlay(evt, rect) {
-      if (state.phase !== 'drawing' || state.zoomDragMode) {
-        touchBrushCursor.classList.remove('active');
+    function hideBrushCursor() {
+      lastHoverClient.inside = false;
+      if (touchBrushCursor) touchBrushCursor.classList.remove('active');
+    }
+
+    function isPanCursorModeActive() {
+      return state.phase === 'drawing' && state.zoomActive && (state.zoomDragMode || isShiftPanKeyHeld);
+    }
+
+    function syncPanCursorUI() {
+      if (drawCanvas) {
+        drawCanvas.classList.toggle('pan-cursor', isPanCursorModeActive());
+      }
+      refreshBrushCursor();
+    }
+
+    function positionBrushCursorAt(clientX, clientY, rect) {
+      if (!touchBrushCursor || state.phase !== 'drawing' || isPanCursorModeActive() || state.isPanningDrag) {
+        if (touchBrushCursor) touchBrushCursor.classList.remove('active');
         return;
       }
       const housingRect = rect || getHousingRect();
-      const localX = evt.clientX - housingRect.left;
-      const localY = evt.clientY - housingRect.top;
-      const scaleRatio = (housingRect.width / CANVAS_SIZE) * (state.zoomActive ? state.zoomScale : 1);
-      const visualDiameter = Math.max(8, state.brushSize * scaleRatio);
+      const localX = clientX - housingRect.left;
+      const localY = clientY - housingRect.top;
+      const visualDiameter = computeBrushCursorDiameterPx(
+        state.brushSize,
+        state.tool,
+        housingRect.width,
+        state.zoomActive,
+        state.zoomScale
+      );
 
       touchBrushCursor.dataset.tool = state.tool;
-      touchBrushCursor.style.width = `${visualDiameter}px`;
-      touchBrushCursor.style.height = `${visualDiameter}px`;
-      touchBrushCursor.style.left = `${localX}px`;
-      touchBrushCursor.style.top = `${localY}px`;
+      touchBrushCursor.style.width = `${visualDiameter.toFixed(1)}px`;
+      touchBrushCursor.style.height = `${visualDiameter.toFixed(1)}px`;
+      touchBrushCursor.style.left = `${localX.toFixed(1)}px`;
+      touchBrushCursor.style.top = `${localY.toFixed(1)}px`;
       touchBrushCursor.classList.add('active');
+    }
+
+    function updateTouchCursorOverlay(evt, rect) {
+      if (evt && evt.pointerType === 'mouse') {
+        lastHoverClient.x = evt.clientX;
+        lastHoverClient.y = evt.clientY;
+        lastHoverClient.inside = true;
+      }
+      positionBrushCursorAt(evt.clientX, evt.clientY, rect);
+    }
+
+    function refreshBrushCursor() {
+      if (!touchBrushCursor) return;
+      if (state.phase !== 'drawing' || isPanCursorModeActive() || state.isPanningDrag) {
+        touchBrushCursor.classList.remove('active');
+        return;
+      }
+      touchBrushCursor.dataset.tool = state.tool;
+      if (lastHoverClient.inside) {
+        positionBrushCursorAt(lastHoverClient.x, lastHoverClient.y);
+      }
     }
 
     // Charge-hold visual loop
@@ -370,8 +457,12 @@
       buttonChargeRafId = requestAnimationFrame(updateLoop);
     }
 
-    function finalizeCurrentStroke() {
-      touchBrushCursor.classList.remove('active');
+    function finalizeCurrentStroke(keepHoverCursor = false) {
+      if (!keepHoverCursor || !lastHoverClient.inside || state.phase !== 'drawing' || state.zoomDragMode) {
+        touchBrushCursor.classList.remove('active');
+      } else {
+        positionBrushCursorAt(lastHoverClient.x, lastHoverClient.y);
+      }
       canvasZoomStage.classList.remove('dragging-pan');
       zoomNavOverlay.classList.remove('drawing-active');
       canvasHousing.classList.remove('is-drawing-stroke');
@@ -387,6 +478,7 @@
 
         state.currentStroke.whiteAfter = state.whiteRemaining;
         state.strokes.push(state.currentStroke);
+        state.redoStack = [];
         brushEngine.syncCommittedFromDrawCanvas(state.strokes.length);
         updateUndoRedoButtons();
         scheduleDraftSave();
@@ -400,8 +492,22 @@
     // Pointer Interaction Handlers
     function handlePointerDown(evt) {
       if (evt.pointerType === 'touch') {
-        state.lastTouchTime = performance.now();
+        const now = performance.now();
+        state.lastTouchTime = now;
         state.activeTouchPointers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+        if (state.phase === 'drawing') {
+          if (state.activeTouchPointers.size === 1) {
+            multiTouchTap = {
+              startTime: now,
+              maxCount: 1,
+              moved: false,
+              startPoints: new Map([[evt.pointerId, { x: evt.clientX, y: evt.clientY }]])
+            };
+          } else if (multiTouchTap) {
+            multiTouchTap.maxCount = Math.max(multiTouchTap.maxCount, state.activeTouchPointers.size);
+            multiTouchTap.startPoints.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+          }
+        }
       }
 
       if (state.phase === 'idle') {
@@ -417,18 +523,21 @@
       }
 
       if (state.phase !== 'drawing') return;
-      if (evt.button !== undefined && evt.button !== 0) return;
+      const isMiddleZoomPan = state.zoomActive && evt.pointerType !== 'touch' && evt.button === 1;
+      if (evt.button !== undefined && evt.button !== 0 && !isMiddleZoomPan) return;
 
       const rect = getHousingRect(true);
 
-      // 2-finger pinch & pan: cancel accidental 1-finger start dot
+      // 2-finger pinch/pan or 2/3-finger tap: cancel accidental 1-finger start dot
       if (state.activeTouchPointers.size >= 2) {
+        touchBrushCursor.classList.remove('active');
         if (state.isPointerDown) {
           soundEngine.stopBrushNodesImmediate();
           zoomNavOverlay.classList.remove('drawing-active');
           canvasHousing.classList.remove('is-drawing-stroke');
           state.currentStroke = null;
           state.isPointerDown = false;
+          state.activePointerId = null;
           redrawAllStrokes();
         }
         const pts = Array.from(state.activeTouchPointers.values());
@@ -447,7 +556,7 @@
         return;
       }
 
-      if (state.zoomActive && state.zoomDragMode) {
+      if (shouldStartQuickPan(evt, state)) {
         evt.preventDefault();
         try {
           drawCanvas.setPointerCapture(evt.pointerId);
@@ -458,18 +567,21 @@
         state.panStartClientY = evt.clientY;
         state.panStartOriginX = state.zoomPanX;
         state.panStartOriginY = state.zoomPanY;
+        if (touchBrushCursor) touchBrushCursor.classList.remove('active');
         canvasZoomStage.classList.add('dragging-pan');
         return;
       }
 
       evt.preventDefault();
+      if (typeof onBeforeDrawStart === 'function') {
+        onBeforeDrawStart();
+      }
       try {
         drawCanvas.setPointerCapture(evt.pointerId);
       } catch (_) {}
 
       state.isPointerDown = true;
       state.activePointerId = evt.pointerId;
-      state.redoStack = [];
       zoomNavOverlay.classList.add('drawing-active');
       canvasHousing.classList.add('is-drawing-stroke');
 
@@ -495,6 +607,12 @@
     function handlePointerMove(evt) {
       if (state.activeTouchPointers.has(evt.pointerId)) {
         state.activeTouchPointers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+        if (multiTouchTap && !multiTouchTap.moved && multiTouchTap.startPoints.has(evt.pointerId)) {
+          const sp = multiTouchTap.startPoints.get(evt.pointerId);
+          if (Math.hypot(evt.clientX - sp.x, evt.clientY - sp.y) > 16) {
+            multiTouchTap.moved = true;
+          }
+        }
       }
 
       if (state.phase === 'idle' && state.idleSwipeStart && state.idleSwipeStart.pointerId === evt.pointerId) {
@@ -575,6 +693,8 @@
 
       const coalesced = typeof evt.getCoalescedEvents === 'function' ? evt.getCoalescedEvents() : null;
       const sampleEvents = coalesced && coalesced.length > 0 ? coalesced : [evt];
+      const deferBatch = sampleEvents.length > 1;
+      let drewAny = false;
 
       for (let i = 0; i < sampleEvents.length; i++) {
         if (!state.currentStroke) break;
@@ -596,11 +716,17 @@
         const dynamicW = state.currentStroke.size;
         const nextPt = { x: pt.x, y: pt.y, w: dynamicW };
         pts.push(nextPt);
-        brushEngine.renderLiveSplineStep(pts, state.currentStroke.tool, undefined, state.currentStroke.arcLen);
+        brushEngine.renderLiveSplineStep(pts, state.currentStroke.tool, undefined, state.currentStroke.arcLen, deferBatch);
+        drewAny = true;
+      }
+
+      if (deferBatch && drewAny && typeof brushEngine.flushBufferedInk === 'function') {
+        brushEngine.flushBufferedInk();
       }
     }
 
     function handlePointerUpOrCancel(evt) {
+      const wasTouchPointer = Boolean(evt && evt.pointerId !== undefined && state.activeTouchPointers.has(evt.pointerId));
       if (evt && evt.pointerId !== undefined) {
         state.activeTouchPointers.delete(evt.pointerId);
       } else {
@@ -608,6 +734,31 @@
       }
       if (state.activeTouchPointers.size < 2) {
         state.twoFingerMidStart = null;
+        canvasZoomStage.classList.remove('dragging-pan');
+      }
+
+      // 2-finger tap -> Undo, 3-finger tap -> Redo (mobile quick gestures)
+      if (!evt || evt.type === 'pointercancel' || evt.type === 'blur') {
+        multiTouchTap = null;
+      } else if (wasTouchPointer && state.activeTouchPointers.size === 0 && multiTouchTap) {
+        const gestureAction = state.phase === 'drawing'
+          ? evaluateMultiTouchTapGesture(multiTouchTap, performance.now())
+          : null;
+        multiTouchTap = null;
+        if (gestureAction === 'undo') {
+          if (state.strokes.length > 0) {
+            performUndo();
+            showToast('2本指タップ：1画戻しました', 1100);
+          }
+          return;
+        }
+        if (gestureAction === 'redo') {
+          if (state.redoStack.length > 0) {
+            performRedo();
+            showToast('3本指タップ：1画進めました', 1100);
+          }
+          return;
+        }
       }
 
       if ((!evt || evt.type === 'blur' || evt.type === 'pointercancel') && buttonChargeStartAt > 0) {
@@ -634,12 +785,13 @@
         state.isPanningDrag = false;
         state.activePointerId = null;
         canvasZoomStage.classList.remove('dragging-pan');
+        syncPanCursorUI();
         return;
       }
 
       if (!state.isPointerDown) return;
       if (state.activePointerId !== null && evt && evt.pointerId !== undefined && evt.pointerId !== state.activePointerId) return;
-      finalizeCurrentStroke();
+      finalizeCurrentStroke(Boolean(evt && evt.pointerType === 'mouse' && evt.type === 'pointerup'));
     }
 
     function performUndo() {
@@ -665,15 +817,59 @@
       scheduleDraftSave();
     }
 
+    function clearAllDrawnStrokes() {
+      if (state.phase !== 'drawing') return;
+      state.strokes = [];
+      state.redoStack = [];
+      state.currentStroke = null;
+      state.whiteRemaining = 100;
+      updateWhiteCylinderUI();
+      brushEngine.clearAll();
+      brushEngine.syncCommittedFromDrawCanvas(0);
+      updateUndoRedoButtons();
+      scheduleDraftSave(true);
+    }
+
     // Bind Canvas & Slam Button Events
     drawCanvas.addEventListener('pointerdown', handlePointerDown);
     drawCanvas.addEventListener('pointermove', handlePointerMove);
-    drawCanvas.addEventListener('pointerleave', () => {
-      touchBrushCursor.classList.remove('active');
+    drawCanvas.addEventListener('mousedown', (evt) => {
+      if (state.phase === 'drawing' && state.zoomActive && evt.button === 1) {
+        evt.preventDefault();
+      }
     });
+    drawCanvas.addEventListener('pointerenter', (evt) => {
+      if (evt.pointerType === 'mouse' && state.phase === 'drawing') {
+        lastHoverClient.x = evt.clientX;
+        lastHoverClient.y = evt.clientY;
+        lastHoverClient.inside = true;
+        if (!isPanCursorModeActive()) {
+          updateTouchCursorOverlay(evt);
+        }
+      }
+    });
+    drawCanvas.addEventListener('pointerleave', hideBrushCursor);
     window.addEventListener('pointerup', handlePointerUpOrCancel);
     window.addEventListener('pointercancel', handlePointerUpOrCancel);
-    window.addEventListener('blur', handlePointerUpOrCancel);
+    window.addEventListener('blur', (evt) => {
+      if (isShiftPanKeyHeld) {
+        isShiftPanKeyHeld = false;
+        syncPanCursorUI();
+      }
+      handlePointerUpOrCancel(evt);
+    });
+    window.addEventListener('keydown', (evt) => {
+      if (evt.key === 'Shift' && state.phase === 'drawing' && state.zoomActive && !isShiftPanKeyHeld) {
+        isShiftPanKeyHeld = true;
+        syncPanCursorUI();
+      }
+    });
+    window.addEventListener('keyup', (evt) => {
+      if (evt.key === 'Shift' && isShiftPanKeyHeld) {
+        isShiftPanKeyHeld = false;
+        syncPanCursorUI();
+      }
+    });
 
     canvasHousing.addEventListener('wheel', (evt) => {
       if (state.phase !== 'drawing') return;
@@ -756,7 +952,7 @@
       zoomPanDragBtn.addEventListener('click', () => {
         state.zoomDragMode = !state.zoomDragMode;
         zoomPanDragBtn.classList.toggle('active', state.zoomDragMode);
-        drawCanvas.classList.toggle('pan-cursor', state.zoomDragMode);
+        syncPanCursorUI();
         showToast(state.zoomDragMode ? '移動モード ON（和紙をなぞって表示位置を移動）' : '描画モードに戻りました');
       });
     }
@@ -784,12 +980,18 @@
       rotateCanvasBy90,
       finalizeCurrentStroke,
       clearSlamChargeState,
+      refreshBrushCursor,
+      hideBrushCursor,
       performUndo,
-      performRedo
+      performRedo,
+      clearAllDrawnStrokes
     };
   }
 
   exports.computeChargePower = computeChargePower;
   exports.computeSwipeDirection = computeSwipeDirection;
+  exports.evaluateMultiTouchTapGesture = evaluateMultiTouchTapGesture;
+  exports.computeBrushCursorDiameterPx = computeBrushCursorDiameterPx;
+  exports.shouldStartQuickPan = shouldStartQuickPan;
   exports.createCanvasController = createCanvasController;
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.SumiMitate = window.SumiMitate || {}));

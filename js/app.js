@@ -1,6 +1,6 @@
 /**
  * 墨見立 SUMI-MITATE — Main Application Orchestrator
- * Coordinates 3 game modes (Free / Daily Ink / 5-Min Challenge),
+ * Coordinates 3 game modes (Free / Daily Ink / 150s Challenge),
  * charge-and-swipe splatter physics, minimal-stroke mitate evaluation,
  * stroke-proportional timelapse, and enhanced 2-way viral quiz gameplay.
  */
@@ -12,6 +12,9 @@
     CHALLENGE_TIME_SEC,
     CHALLENGE_PASS_PENALTY_SEC,
     CHALLENGE_WORDS,
+    resolveDrawingKeyboardShortcut,
+    evaluateComparePointerRelease,
+    TITLE_DEMO_ARTWORK,
     SAMPLE_ARTWORKS,
     MITATE_INSPIRATION_TIPS,
     formatPlaqueText,
@@ -25,6 +28,8 @@
     evaluateMitateStyle,
     formatShowcaseMediumLabel,
     computeTimelapseDurationMs,
+    computeQuizTimelapseDurationMs,
+    computeQuizBuzzRank,
     encodeQuizPayload,
     decodeQuizPayload,
     encodeQuizPayloadV3Async,
@@ -64,6 +69,12 @@
       quizHiddenMode: false,
       quizSolved: false,
       quizHintCount: 0,
+      quizCurrentStroke: 0,
+      quizTotalStrokes: 0,
+      quizSolvedAtStroke: 0,
+      quizSolvedByReveal: false,
+      quizTimelapsePaused: false,
+      quizTimelapseFinished: false,
       tool: 'sumi',
       brushSize: 13,
       zoomActive: false,
@@ -99,8 +110,10 @@
       customSignDataUrl: '',
       autoKnockoutWhite: false,
       lastTouchTime: 0,
+      lastSavedGalleryId: null,
       shownToolMicroHints: { white: false, eraser: false },
-      inspirationTipIndex: 0
+      inspirationTipIndex: 0,
+      isCompareLocked: false
     };
 
     // DOM References
@@ -127,6 +140,7 @@
 
       idleWatermark: document.getElementById('idleWatermark'),
       idleSeedNotice: document.getElementById('idleSeedNotice'),
+      titleDemoCaption: document.getElementById('titleDemoCaption'),
       titleEditorialPanel: document.getElementById('titleEditorialPanel'),
       idleModeCards: document.querySelectorAll('.idle-mode-card[data-selectmode]'),
       paperStageBar: document.getElementById('paperStageBar'),
@@ -178,6 +192,7 @@
       pinkSplashBtn: document.getElementById('pinkSplashBtn'),
       compareDrawBtn: document.getElementById('compareDrawBtn'),
       prevInkBtn: document.getElementById('prevInkBtn'),
+      clearStrokesBtn: document.getElementById('clearStrokesBtn'),
       resplatBtn: document.getElementById('resplatBtn'),
       openRevealBtn: document.getElementById('openRevealBtn'),
 
@@ -239,6 +254,9 @@
 
       quizGuessPanel: document.getElementById('quizGuessPanel'),
       quizStatusText: document.getElementById('quizStatusText'),
+      quizProgressRow: document.getElementById('quizProgressRow'),
+      quizProgressText: document.getElementById('quizProgressText'),
+      quizPlayPauseBtn: document.getElementById('quizPlayPauseBtn'),
       quizGuessInput: document.getElementById('quizGuessInput'),
       quizSubmitBtn: document.getElementById('quizSubmitBtn'),
       quizHintBtn: document.getElementById('quizHintBtn'),
@@ -325,6 +343,11 @@
           nextSeed = generateRandomSeed();
         }
         triggerSlamSplatter(nextSeed, false, null, splatOpts);
+      },
+      onBeforeDrawStart: () => {
+        if (state.isCompareLocked) {
+          setComparingOriginal(false, true);
+        }
       }
     });
 
@@ -409,6 +432,7 @@
       playTimelapseAnimation,
       showToast,
       buildQuizShareUrl: buildQuizShareUrlAsync,
+      copyTextToClipboard,
       onRecordingStateChange: (isRec) => {
         const lockTargets = [
           dom.replayTimelapseBtn,
@@ -446,27 +470,68 @@
       onDrawSampleInk: drawOnSampleInk,
       onConfirmReveal: (rawTitle) => proceedToShowcase(rawTitle, false),
       onUpdateShowcaseStamp: (cleanTitle) => {
+        cancelTimelapse();
+        canvasCtrl.redrawAllStrokes(false);
         state.artworkTitle = cleanTitle;
         updatePlaqueAndHeaderForQuizState();
         finishShowcaseVisuals();
         if (!state.quizHiddenMode && state.strokes.length > 0) {
-          modalsCtrl.saveCurrentArtworkToGallery();
+          modalsCtrl.saveCurrentArtworkToGallery(state.lastSavedGalleryId);
         }
         showToast('額装と落款・題名を更新しました');
       }
     });
 
-    // ==================== Title Screen Live-Demo Performance ====================
+    // Shared signature/seal hydration for gallery entries, samples, and shared URLs
+    function applyArtworkSignatureState({ signatureMode = null, stampText = '', stampStyle = 'shubun', signaturePos = null }) {
+      if (signaturePos === 'left' || signaturePos === 'right') {
+        state.signaturePos = signaturePos;
+      }
+      dom.sigPosBtns.forEach((b) => b.classList.toggle('active', b.dataset.sigpos === state.signaturePos));
+
+      const resolvedMode = signatureMode || (stampText ? 'stamp' : 'none');
+      if (resolvedMode === 'stamp' && stampText) {
+        state.signatureMode = 'stamp';
+        state.stampText = stampText;
+        state.stampStyle = stampStyle === 'hakubun' ? 'hakubun' : 'shubun';
+        dom.sigStampTextInput.value = stampText;
+        dom.sigSealStyleBtns.forEach((b) => b.classList.toggle('active', b.dataset.sealstyle === state.stampStyle));
+        modalsCtrl.setSignatureModeUI('stamp', false);
+      } else if (resolvedMode === 'image' && state.customSignImage) {
+        modalsCtrl.setSignatureModeUI('image', false);
+      } else {
+        modalsCtrl.setSignatureModeUI('none', false);
+      }
+    }
+
+    // ==================== Title Screen 1-Artwork Completion Live Demo ====================
     const titleDemoTimers = [];
-    let titleDemoCycleIndex = 0;
+    let titleDemoRafId = null;
+    let titleDemoRunToken = 0;
+
+    function hideTitleDemoCaption() {
+      if (dom.titleDemoCaption) {
+        dom.titleDemoCaption.classList.remove('visible');
+        dom.titleDemoCaption.textContent = '';
+      }
+    }
 
     function stopTitleLiveDemo() {
+      titleDemoRunToken++;
       while (titleDemoTimers.length > 0) {
         clearTimeout(titleDemoTimers.pop());
       }
+      if (titleDemoRafId !== null) {
+        cancelAnimationFrame(titleDemoRafId);
+        titleDemoRafId = null;
+      }
+      splatEngine.cancelAnimation();
       if (dom.canvasHousing) {
         dom.canvasHousing.classList.remove('demo-slam-pulse');
       }
+      brushEngine.cancelGoldFx();
+      hideTitleDemoCaption();
+      brushEngine.clearFxCanvas();
     }
 
     function scheduleTitleDemoTimeout(fn, delayMs) {
@@ -478,33 +543,122 @@
       titleDemoTimers.push(id);
     }
 
-    function runTitleDemoCycle(firstCycle = false) {
-      if (state.phase !== 'idle' || state.hasSharedUrlSeed) return;
-      const demoDirs = [1, 2, 0, 3];
-      const demoDir = demoDirs[titleDemoCycleIndex % demoDirs.length];
-      titleDemoCycleIndex++;
-      const demoSeed = state.mode === 'daily' && firstCycle
-        ? getDailyInkInfo().seed
-        : generateRandomSeed();
+    function stampTitleDemoSeal(demoArt) {
+      if (!demoArt || !demoArt.stampText) return;
+      const sealCanvas = document.createElement('canvas');
+      sealCanvas.width = 140;
+      sealCanvas.height = 140;
+      if (!renderAuthenticSealToCanvas(sealCanvas, demoArt.stampText, demoArt.stampStyle || 'shubun')) {
+        return;
+      }
+      drawCtx.save();
+      drawCtx.globalCompositeOperation = 'source-over';
+      drawCtx.globalAlpha = 0.92;
+      drawCtx.drawImage(sealCanvas, 762, 742, 92, 92);
+      drawCtx.restore();
+    }
 
-      // Beat 1: Live black ink slam on Washi
+    function playTitleDemoDrawing(demoArt, onComplete) {
+      const myToken = titleDemoRunToken;
+      const segments = [];
+      for (const stroke of demoArt.strokes || []) {
+        const splineSegs = buildSplineSegments(stroke);
+        for (let i = 0; i < splineSegs.length; i++) {
+          segments.push(splineSegs[i]);
+        }
+      }
+      if (segments.length === 0) {
+        if (onComplete) onComplete();
+        return;
+      }
+
+      drawCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      brushEngine.clearFxCanvas();
+      brushEngine.activeBufferedTool = null;
+      brushEngine.bufferedInkDirty = false;
+      const durationMs = 4600;
+      const startTs = performance.now();
+      let rendered = 0;
+
+      function step(now) {
+        if (myToken !== titleDemoRunToken || state.phase !== 'idle' || state.hasSharedUrlSeed) {
+          titleDemoRafId = null;
+          brushEngine.clearFxCanvas();
+          return;
+        }
+        const progress = Math.max(0, Math.min(1, (now - startTs) / durationMs));
+        const eased = progress * 0.72 + (1 - Math.pow(1 - progress, 1.45)) * 0.28;
+        const target = progress >= 1 ? segments.length : Math.floor(eased * segments.length);
+
+        while (rendered < target) {
+          const seg = segments[rendered];
+          brushEngine.renderSegment(seg.p1, seg.p2, seg.tool, seg.w, drawCtx, seg.pCtrl, seg.nStart, seg.nEnd, seg.arcLen || 0, true);
+          rendered++;
+        }
+        brushEngine.flushBufferedInk(drawCtx);
+
+        const currentSeg = segments[Math.max(0, target - 1)];
+        brushEngine.renderDualBrushCursorFx(currentSeg);
+
+        if (progress < 1) {
+          titleDemoRafId = requestAnimationFrame(step);
+        } else {
+          titleDemoRafId = null;
+          brushEngine.clearFxCanvas();
+          if (onComplete) onComplete();
+        }
+      }
+
+      titleDemoRafId = requestAnimationFrame(step);
+    }
+
+    function runTitleDemoCycle() {
+      if (state.phase !== 'idle' || state.hasSharedUrlSeed) return;
+      const demoArt = TITLE_DEMO_ARTWORK || (SAMPLE_ARTWORKS && SAMPLE_ARTWORKS[0]);
+      if (!demoArt) return;
+
+      const demoSeed = demoArt.seed;
+      const demoOpts = normalizeSplatOpts(demoArt.splatOpts);
+      hideTitleDemoCaption();
+      brushEngine.clearAll();
+
+      // Beat 1 (t = 2.0s): Deliberate black ink splatter slams onto clean Washi
       dom.canvasHousing.classList.remove('demo-slam-pulse');
       void dom.canvasHousing.offsetWidth;
       dom.canvasHousing.classList.add('demo-slam-pulse');
-      splatEngine.animateSumiSplatter(demoSeed, false, false, { power: 2, dir: demoDir });
+      splatEngine.animateSumiSplatter(demoSeed, false, false, demoOpts);
 
-      // Beat 2 (+2.0s): Add vivid crimson splash on top of the black splatter
+      // Beat 2 (+2.0s): Vivid crimson splash bursts over the black splatter
       scheduleTitleDemoTimeout(() => {
         if (state.phase !== 'idle' || state.hasSharedUrlSeed) return;
         dom.canvasHousing.classList.remove('demo-slam-pulse');
         void dom.canvasHousing.offsetWidth;
         dom.canvasHousing.classList.add('demo-slam-pulse');
-        splatEngine.animateSumiSplatter(demoSeed, true, false, { power: 2, dir: demoDir });
+        splatEngine.animateSumiSplatter(demoSeed, Boolean(demoArt.pinkSplashed), false, demoOpts);
 
-        // Next cycle (+3.6s): Fresh dynamic splatter demo
+        // Beat 3 (+1.35s): Unhurried calligraphic brushstrokes complete "紅の鳥"
         scheduleTitleDemoTimeout(() => {
-          runTitleDemoCycle(false);
-        }, 3600);
+          if (state.phase !== 'idle' || state.hasSharedUrlSeed) return;
+          playTitleDemoDrawing(demoArt, () => {
+            if (state.phase !== 'idle' || state.hasSharedUrlSeed) return;
+            // Beat 4a (+0.45s): Press the traditional 見立 seal & drift gentle silent gold shimmer
+            scheduleTitleDemoTimeout(() => {
+              if (state.phase !== 'idle' || state.hasSharedUrlSeed) return;
+              stampTitleDemoSeal(demoArt);
+              brushEngine.runGoldPowderShowerAnimation(demoSeed, null);
+
+              // Beat 4b (+0.65s): Slowly, poetically fade in the title caption & keep the finished artwork on permanent display
+              scheduleTitleDemoTimeout(() => {
+                if (state.phase !== 'idle' || state.hasSharedUrlSeed) return;
+                if (dom.titleDemoCaption) {
+                  dom.titleDemoCaption.textContent = formatPlaqueText(demoArt.title);
+                  void dom.titleDemoCaption.offsetWidth;
+                  dom.titleDemoCaption.classList.add('visible');
+                }
+              }, 650);
+            }, 450);
+          });
+        }, 1350);
       }, 2000);
     }
 
@@ -515,9 +669,9 @@
       splatEngine.drawWashiBackground(splatCtx);
       if (state.hasSharedUrlSeed) return;
 
-      // 2.0s after landing on Title screen: trigger first live ink slam demo
+      // 2.0s after landing on Title screen: trigger 1-artwork completion demo (黒墨→紅しぶき→紅の鳥)
       scheduleTitleDemoTimeout(() => {
-        runTitleDemoCycle(true);
+        runTitleDemoCycle();
       }, 2000);
     }
 
@@ -556,13 +710,18 @@
       }
     }
 
-    function setComparingOriginal(isComparing) {
-      dom.drawCanvas.classList.toggle('comparing-hide', isComparing);
-      dom.compareDrawBtn.classList.toggle('holding', isComparing);
-      dom.compareShowcaseBtn.classList.toggle('holding', isComparing);
+    function setComparingOriginal(isComparing, unlock = false) {
+      if (unlock) state.isCompareLocked = false;
+      const active = Boolean(isComparing);
+      dom.drawCanvas.classList.toggle('comparing-hide', active);
+      dom.compareDrawBtn.classList.toggle('holding', active);
+      dom.compareShowcaseBtn.classList.toggle('holding', active);
+      dom.compareDrawBtn.setAttribute('aria-pressed', String(active));
+      dom.compareShowcaseBtn.setAttribute('aria-pressed', String(active));
     }
 
     function setDeckPhase(phaseName) {
+      setComparingOriginal(false, true);
       state.phase = phaseName;
       document.body.dataset.state = phaseName === 'idle' ? 'title' : (phaseName === 'drawing' ? 'playing' : 'showcase');
 
@@ -587,6 +746,10 @@
         state.zoomActive = false;
         state.zoomScale = 1.0;
         canvasCtrl.applyZoomTransform();
+        if (dom.rotationIndicatorPill) {
+          dom.rotationIndicatorPill.classList.remove('visible', 'pulse');
+        }
+        canvasCtrl.hideBrushCursor();
       }
 
       if (phaseName !== 'showcase') {
@@ -594,16 +757,17 @@
         dom.quizGuessPanel.classList.remove('visible');
         if (dom.showcaseDeck) dom.showcaseDeck.classList.remove('quiz-solving-compact');
         if (dom.showcaseMitateMeta) dom.showcaseMitateMeta.classList.add('hidden');
+        if (dom.signatureModal) dom.signatureModal.classList.remove('open');
         if (dom.shareActionModal) dom.shareActionModal.classList.remove('open');
         if (dom.saveActionModal) dom.saveActionModal.classList.remove('open');
-        fxCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+        brushEngine.clearFxCanvas();
       }
 
       setComparingOriginal(false);
       canvasCtrl.scheduleFitCanvas();
     }
 
-    // ==================== 5-Minute (300s) Challenge Timer ====================
+    // ==================== 150-Second (2m30s) Challenge Timer ====================
     function stopChallengeTimer() {
       if (state.timerIntervalId !== null) {
         clearInterval(state.timerIntervalId);
@@ -614,9 +778,9 @@
     function updateTimerChipUI() {
       dom.timerChip.textContent = formatTimerDisplay(state.timerRemaining);
       dom.timerChip.classList.remove('warning', 'danger');
-      if (state.timerRemaining <= 20) {
+      if (state.timerRemaining <= 15) {
         dom.timerChip.classList.add('danger');
-      } else if (state.timerRemaining <= 60) {
+      } else if (state.timerRemaining <= 40) {
         dom.timerChip.classList.add('warning');
       }
     }
@@ -670,12 +834,46 @@
       }, 1000);
     }
 
-    // ==================== Timelapse & Showcase ====================
+    // ==================== Timelapse & Early-Buzz Quiz Playback ====================
+    let activeTimelapseCtrl = null;
+    let timelapseRunToken = 0;
+
+    function updateQuizProgressUI() {
+      if (!dom.quizProgressRow || !dom.quizProgressText || !dom.quizPlayPauseBtn) return;
+      const showRow = state.phase === 'showcase' && state.quizHiddenMode && !state.quizSolved && state.quizTotalStrokes > 0;
+      dom.quizProgressRow.classList.toggle('hidden', !showRow);
+      if (!showRow) return;
+
+      const total = state.quizTotalStrokes;
+      const cur = Math.max(0, Math.min(total, state.quizCurrentStroke));
+      if (state.quizTimelapseFinished) {
+        dom.quizProgressText.textContent = `全${total}画 完了 · 何に見えた？（いつでも解答OK）`;
+        dom.quizPlayPauseBtn.textContent = 'もう一度';
+        dom.quizPlayPauseBtn.classList.remove('is-paused');
+      } else if (state.quizTimelapsePaused) {
+        const strokeDesc = cur > 0 ? `${cur} / ${total}画目で一時停止中` : '元の墨で一時停止中';
+        dom.quizProgressText.textContent = `${strokeDesc}（そのまま解答OK）`;
+        dom.quizPlayPauseBtn.textContent = '続きを見る';
+        dom.quizPlayPauseBtn.classList.add('is-paused');
+      } else if (cur === 0) {
+        dom.quizProgressText.textContent = `元の墨を確認中…（全${total}画 · 早押しOK）`;
+        dom.quizPlayPauseBtn.textContent = '一時停止';
+        dom.quizPlayPauseBtn.classList.remove('is-paused');
+      } else {
+        dom.quizProgressText.textContent = `作画中 ${cur} / ${total}画 · 途中で早押しOK！`;
+        dom.quizPlayPauseBtn.textContent = '一時停止';
+        dom.quizPlayPauseBtn.classList.remove('is-paused');
+      }
+    }
+
     function cancelTimelapse() {
+      timelapseRunToken++;
       if (state.timelapseRafId !== null) {
         cancelAnimationFrame(state.timelapseRafId);
         state.timelapseRafId = null;
       }
+      activeTimelapseCtrl = null;
+      state.quizTimelapsePaused = false;
       brushEngine.cancelGoldFx();
       soundEngine.stopPathetiqueBgm();
     }
@@ -685,7 +883,7 @@
     }
 
     function finishShowcaseVisuals(playAudio = true) {
-      fxCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      brushEngine.clearFxCanvas();
       if (hasGoldStrokes() && playAudio) {
         brushEngine.runGoldPowderShowerAnimation(state.seed, soundEngine);
       }
@@ -698,16 +896,28 @@
 
     function playTimelapseAnimation(onFinishCallback) {
       cancelTimelapse();
+      const myToken = timelapseRunToken;
       dom.signatureOverlayBox.classList.remove('visible');
       setComparingOriginal(false);
 
+      const isQuizPaced = state.quizHiddenMode && !state.quizSolved && !state.isRecordingVideo;
       const segments = [];
+      let strokeOrder = 0;
       for (const stroke of state.strokes) {
         const splineSegs = buildSplineSegments(stroke);
+        if (splineSegs.length === 0) continue;
+        strokeOrder++;
         for (let i = 0; i < splineSegs.length; i++) {
+          splineSegs[i].strokeNumber = strokeOrder;
           segments.push(splineSegs[i]);
         }
       }
+
+      state.quizTotalStrokes = strokeOrder;
+      state.quizCurrentStroke = 0;
+      state.quizTimelapsePaused = false;
+      state.quizTimelapseFinished = segments.length === 0;
+      updateQuizProgressUI();
 
       if (segments.length === 0) {
         drawCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
@@ -724,29 +934,59 @@
       dom.framePlaque.classList.add('plaque-dimmed');
       soundEngine.startPathetiqueBgm();
 
-      const introHoldMs = 620;
-      const drawDurationMs = computeTimelapseDurationMs(state.strokes.length, segments.length);
-      const startTime = performance.now();
+      const introHoldMs = isQuizPaced ? 760 : 620;
+      const drawDurationMs = isQuizPaced
+        ? computeQuizTimelapseDurationMs(strokeOrder)
+        : computeTimelapseDurationMs(strokeOrder, segments.length);
+
+      brushEngine.activeBufferedTool = null;
+      brushEngine.bufferedInkDirty = false;
+      const startTs = performance.now();
+      let totalPausedMs = 0;
+      let pauseStartedTs = 0;
       let renderedCount = 0;
+      let paused = false;
 
       function step(now) {
-        const elapsed = now - startTime;
-        if (elapsed < introHoldMs) {
+        if (paused || myToken !== timelapseRunToken || state.phase !== 'showcase') {
+          state.timelapseRafId = null;
+          if (myToken !== timelapseRunToken || state.phase !== 'showcase') {
+            brushEngine.clearFxCanvas();
+          }
+          return;
+        }
+        const elapsedMs = Math.max(0, (now - startTs) - totalPausedMs);
+
+        if (elapsedMs < introHoldMs) {
           state.timelapseRafId = requestAnimationFrame(step);
           return;
         }
 
-        const drawElapsed = elapsed - introHoldMs;
-        const progress = Math.min(1, drawElapsed / drawDurationMs);
-        const eased = 1 - Math.pow(1 - progress, 1.55);
-        const targetIndex = Math.floor(eased * segments.length);
+        const drawElapsed = elapsedMs - introHoldMs;
+        const progress = Math.max(0, Math.min(1, drawDurationMs > 0 ? (drawElapsed / drawDurationMs) : 1));
+        const eased = isQuizPaced
+          ? (progress * 0.88 + (1 - Math.pow(1 - progress, 1.35)) * 0.12)
+          : (1 - Math.pow(1 - progress, 1.55));
+        const targetIndex = progress >= 1 ? segments.length : Math.floor(eased * segments.length);
 
         let advancedInFrame = false;
+        let strokeChanged = false;
         while (renderedCount < targetIndex) {
           const seg = segments[renderedCount];
-          brushEngine.renderSegment(seg.p1, seg.p2, seg.tool, seg.w, drawCtx, seg.pCtrl, seg.nStart, seg.nEnd, seg.arcLen || 0);
+          if (seg.strokeNumber && seg.strokeNumber !== state.quizCurrentStroke) {
+            state.quizCurrentStroke = seg.strokeNumber;
+            strokeChanged = true;
+          }
+          brushEngine.renderSegment(seg.p1, seg.p2, seg.tool, seg.w, drawCtx, seg.pCtrl, seg.nStart, seg.nEnd, seg.arcLen || 0, true);
           renderedCount++;
           advancedInFrame = true;
+        }
+        if (advancedInFrame) {
+          brushEngine.flushBufferedInk(drawCtx);
+        }
+
+        if (strokeChanged && isQuizPaced) {
+          updateQuizProgressUI();
         }
 
         const currentSeg = segments[Math.max(0, targetIndex - 1)];
@@ -760,6 +1000,11 @@
           state.timelapseRafId = requestAnimationFrame(step);
         } else {
           state.timelapseRafId = null;
+          activeTimelapseCtrl = null;
+          state.quizCurrentStroke = strokeOrder;
+          state.quizTimelapseFinished = true;
+          state.quizTimelapsePaused = false;
+          updateQuizProgressUI();
           soundEngine.stopPathetiqueBgm();
           // Beat 3 (Finale Reveal): Pop the title plaque + stamp + gold shower
           dom.framePlaque.classList.remove('plaque-dimmed');
@@ -769,6 +1014,35 @@
           if (onFinishCallback) onFinishCallback();
         }
       }
+
+      activeTimelapseCtrl = {
+        isQuizPaced,
+        isPaused: () => paused,
+        pause() {
+          if (paused || state.quizTimelapseFinished) return;
+          paused = true;
+          pauseStartedTs = performance.now();
+          state.quizTimelapsePaused = true;
+          if (state.timelapseRafId !== null) {
+            cancelAnimationFrame(state.timelapseRafId);
+            state.timelapseRafId = null;
+          }
+          soundEngine.stopPathetiqueBgm();
+          updateQuizProgressUI();
+        },
+        resume() {
+          if (!paused || state.quizTimelapseFinished) return;
+          paused = false;
+          if (pauseStartedTs > 0) {
+            totalPausedMs += Math.max(0, performance.now() - pauseStartedTs);
+            pauseStartedTs = 0;
+          }
+          state.quizTimelapsePaused = false;
+          soundEngine.startPathetiqueBgm();
+          updateQuizProgressUI();
+          state.timelapseRafId = requestAnimationFrame(step);
+        }
+      };
 
       state.timelapseRafId = requestAnimationFrame(step);
     }
@@ -844,7 +1118,8 @@
       dom.revelationModal.classList.remove('open');
       clearDraftFromStorage();
 
-      const cleanTitle = state.mode === 'challenge' && state.phase === 'drawing'
+      const lockToChallengeWord = !skipGallerySave && state.mode === 'challenge' && state.phase === 'drawing';
+      const cleanTitle = lockToChallengeWord
         ? state.challengeWord
         : ((rawTitle || '').trim() || (state.mode === 'challenge' ? state.challengeWord : '龍'));
       state.artworkTitle = cleanTitle;
@@ -852,16 +1127,24 @@
       state.quizSolved = !asQuizHidden;
       state.quizHintCount = 0;
       state.quizAuthorHintShown = false;
+      state.quizCurrentStroke = 0;
+      state.quizTotalStrokes = state.strokes.length;
+      state.quizSolvedAtStroke = 0;
+      state.quizSolvedByReveal = false;
+      state.quizTimelapsePaused = false;
+      state.quizTimelapseFinished = false;
 
       dom.timerChip.style.display = 'none';
       if (dom.passChallengeBtn) dom.passChallengeBtn.style.display = 'none';
 
       setDeckPhase('showcase');
       updatePlaqueAndHeaderForQuizState();
+      updateQuizProgressUI();
 
       if (!asQuizHidden && !skipGallerySave && state.strokes.length > 0) {
+        state.lastSavedGalleryId = null;
         canvasCtrl.redrawAllStrokes(false);
-        modalsCtrl.saveCurrentArtworkToGallery();
+        modalsCtrl.saveCurrentArtworkToGallery(null);
       }
 
       playTimelapseAnimation();
@@ -871,10 +1154,14 @@
       if (state.isRecordingVideo) return;
       if (!entry || !entry.payload) return;
       stopTitleLiveDemo();
+      cancelTimelapse();
+      stopChallengeTimer();
+      cancelScheduledDraftSave();
       const decoded = decodeQuizPayload(entry.payload);
       if (!decoded) return;
 
       state.seed = entry.seed;
+      state.lastSavedGalleryId = entry.id || null;
       state.splatOpts = normalizeSplatOpts(decoded.splatOpts || entry.splatOpts);
       state.quizAuthorHint = decoded.quizAuthorHint || '';
       dom.seedLabel.textContent = `#${state.seed}`;
@@ -889,22 +1176,12 @@
       canvasCtrl.updateUndoRedoButtons();
 
       const resolvedStampText = decoded.stampText || entry.stampText || '';
-      const resolvedSigMode = entry.signatureMode || (resolvedStampText ? 'stamp' : 'none');
-      state.signaturePos = decoded.signaturePos || entry.signaturePos || state.signaturePos;
-      dom.sigPosBtns.forEach((b) => b.classList.toggle('active', b.dataset.sigpos === state.signaturePos));
-
-      if (resolvedSigMode === 'stamp' && resolvedStampText) {
-        state.signatureMode = 'stamp';
-        state.stampText = resolvedStampText;
-        state.stampStyle = decoded.stampStyle || entry.stampStyle || 'shubun';
-        dom.sigStampTextInput.value = resolvedStampText;
-        dom.sigSealStyleBtns.forEach((b) => b.classList.toggle('active', b.dataset.sealstyle === state.stampStyle));
-        modalsCtrl.setSignatureModeUI('stamp', false);
-      } else if (resolvedSigMode === 'image' && state.customSignImage) {
-        modalsCtrl.setSignatureModeUI('image', false);
-      } else {
-        modalsCtrl.setSignatureModeUI('none', false);
-      }
+      applyArtworkSignatureState({
+        signatureMode: entry.signatureMode || (resolvedStampText ? 'stamp' : 'none'),
+        stampText: resolvedStampText,
+        stampStyle: decoded.stampStyle || entry.stampStyle || 'shubun',
+        signaturePos: decoded.signaturePos || entry.signaturePos || state.signaturePos
+      });
 
       dom.idleWatermark.classList.add('hidden');
       splatEngine.animateSumiSplatter(state.seed, state.pinkSplashed, true, state.splatOpts);
@@ -915,6 +1192,10 @@
     function openSampleArtworkShowcase(sample) {
       if (state.isRecordingVideo || !sample) return;
       stopTitleLiveDemo();
+      cancelTimelapse();
+      stopChallengeTimer();
+      cancelScheduledDraftSave();
+      state.lastSavedGalleryId = null;
       state.seed = sample.seed;
       state.splatOpts = normalizeSplatOpts(sample.splatOpts);
       state.quizAuthorHint = sample.quizAuthorHint || '';
@@ -935,18 +1216,12 @@
       brushEngine.redrawAllStrokes(state.strokes, true);
       canvasCtrl.updateUndoRedoButtons();
 
-      if (sample.stampText) {
-        state.signatureMode = 'stamp';
-        state.stampText = sample.stampText;
-        state.stampStyle = sample.stampStyle || 'shubun';
-        state.signaturePos = sample.signaturePos || 'right';
-        dom.sigStampTextInput.value = sample.stampText;
-        dom.sigPosBtns.forEach((b) => b.classList.toggle('active', b.dataset.sigpos === state.signaturePos));
-        dom.sigSealStyleBtns.forEach((b) => b.classList.toggle('active', b.dataset.sealstyle === state.stampStyle));
-        modalsCtrl.setSignatureModeUI('stamp', false);
-      } else {
-        modalsCtrl.setSignatureModeUI('none', false);
-      }
+      applyArtworkSignatureState({
+        signatureMode: sample.stampText ? 'stamp' : 'none',
+        stampText: sample.stampText || '',
+        stampStyle: sample.stampStyle || 'shubun',
+        signaturePos: sample.signaturePos || 'right'
+      });
 
       dom.idleWatermark.classList.add('hidden');
       splatEngine.animateSumiSplatter(state.seed, state.pinkSplashed, true, state.splatOpts);
@@ -967,6 +1242,7 @@
     function triggerSlamSplatter(customSeed, isRestoringHistory = false, restoredEntry = null, customSplatOpts = null) {
       if (state.isRecordingVideo) return;
       stopTitleLiveDemo();
+      state.lastSavedGalleryId = null;
       if (toastTimer) {
         clearTimeout(toastTimer);
         toastTimer = null;
@@ -1007,6 +1283,7 @@
       modalsCtrl.initSignatureUI();
 
       if (!isRestoringHistory) {
+        selectBrushTool('sumi');
         canvasCtrl.setCanvasRotation(0, false);
       }
 
@@ -1106,10 +1383,24 @@
 
       if (newTool === 'white' && !state.shownToolMicroHints.white) {
         state.shownToolMicroHints.white = true;
-        showToast('白修正：元の墨も白く削れます（白目やハイライトに）', 2400);
+        showToast('白修正：和紙そのままの色で元の墨を自然に削れます', 2400);
       } else if (newTool === 'eraser' && !state.shownToolMicroHints.eraser) {
         state.shownToolMicroHints.eraser = true;
         showToast('線消し：後から描いた線だけを消せます', 2200);
+      }
+      if (canvasCtrl && typeof canvasCtrl.refreshBrushCursor === 'function') {
+        canvasCtrl.refreshBrushCursor();
+      }
+    }
+
+    function selectBrushSize(newSize) {
+      const sizeVal = Number(newSize) || 13;
+      state.brushSize = sizeVal;
+      dom.sizeBtns.forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.size) === sizeVal);
+      });
+      if (canvasCtrl && typeof canvasCtrl.refreshBrushCursor === 'function') {
+        canvasCtrl.refreshBrushCursor();
       }
     }
 
@@ -1125,10 +1416,13 @@
       if (state.isRecordingVideo || state.phase === 'idle') return;
       const goTitle = () => {
         modalsCtrl.closeAllModals();
+        canvasCtrl.clearSlamChargeState();
+        splatEngine.cancelAnimation();
         cancelTimelapse();
         stopChallengeTimer();
         cancelScheduledDraftSave();
         clearDraftFromStorage();
+        state.lastSavedGalleryId = null;
         state.strokes = [];
         state.redoStack = [];
         state.seedHistory = [];
@@ -1144,6 +1438,7 @@
         dom.artworkTitleInput.value = '';
         if (dom.quizAuthorHintInput) dom.quizAuthorHintInput.value = '';
         dom.quizGuessInput.value = '';
+        selectBrushTool('sumi');
         syncPinkSplashUI();
         modalsCtrl.initSignatureUI();
         brushEngine.clearAll();
@@ -1269,9 +1564,7 @@
 
     dom.sizeBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
-        dom.sizeBtns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        state.brushSize = Number(btn.dataset.size) || 13;
+        selectBrushSize(Number(btn.dataset.size) || 13);
       });
     });
 
@@ -1284,7 +1577,7 @@
       closeExtraToolsPopover();
 
       if (state.pinkSplashed) {
-        dom.canvasHousing.classList.remove('shake');
+        dom.canvasHousing.classList.remove('shake', 'shake-p0', 'shake-p1', 'shake-p2');
         void dom.canvasHousing.offsetWidth;
         dom.canvasHousing.classList.add('shake');
         soundEngine.playSlamSound(true, state.splatOpts.power);
@@ -1326,14 +1619,48 @@
       );
     });
 
+    if (dom.clearStrokesBtn) {
+      dom.clearStrokesBtn.addEventListener('click', () => {
+        closeExtraToolsPopover();
+        if (state.phase !== 'drawing' || state.strokes.length === 0) return;
+        modalsCtrl.requestConfirmIfDrawing(
+          'この墨は残したまま、自分が描いた線だけをすべて消して描き直しますか？',
+          () => {
+            setComparingOriginal(false, true);
+            canvasCtrl.clearAllDrawnStrokes();
+            selectBrushTool('sumi');
+            showToast('同じ墨のまま線をすべて消しました');
+          }
+        );
+      });
+    }
+
     function bindCompareHoldButton(btn) {
+      let downAt = 0;
+      let wasLockedOnDown = false;
+      let activeDown = false;
+
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
+        activeDown = true;
+        downAt = performance.now();
+        wasLockedOnDown = state.isCompareLocked;
         setComparingOriginal(true);
       });
-      btn.addEventListener('pointerup', () => setComparingOriginal(false));
-      btn.addEventListener('pointerleave', () => setComparingOriginal(false));
-      btn.addEventListener('pointercancel', () => setComparingOriginal(false));
+      btn.addEventListener('pointerup', () => {
+        if (!activeDown) return;
+        activeDown = false;
+        const nextLocked = evaluateComparePointerRelease(performance.now() - downAt, wasLockedOnDown);
+        state.isCompareLocked = nextLocked;
+        setComparingOriginal(nextLocked);
+      });
+      const handleAbort = () => {
+        if (!activeDown) return;
+        activeDown = false;
+        setComparingOriginal(state.isCompareLocked);
+      };
+      btn.addEventListener('pointerleave', handleAbort);
+      btn.addEventListener('pointercancel', handleAbort);
     }
     bindCompareHoldButton(dom.compareDrawBtn);
     bindCompareHoldButton(dom.compareShowcaseBtn);
@@ -1352,7 +1679,19 @@
       );
     });
 
-    // Quiz Answer Actions (with partial keyword matching, author hint & result reply copy)
+    // Quiz Answer Actions (Early-Buzz "何画目でわかった？", partial keyword matching, author hint & result reply copy)
+    function completeQuizRevealVisuals(playCelebrationAudio = true) {
+      cancelTimelapse();
+      state.quizTimelapseFinished = true;
+      canvasCtrl.redrawAllStrokes(false);
+      dom.framePlaque.classList.remove('plaque-dimmed');
+      void dom.framePlaque.offsetWidth;
+      dom.framePlaque.classList.add('plaque-reveal-pop');
+      updatePlaqueAndHeaderForQuizState();
+      updateQuizProgressUI();
+      finishShowcaseVisuals(playCelebrationAudio);
+    }
+
     function checkQuizGuess() {
       if (state.quizSolved) return;
       const guess = (dom.quizGuessInput.value || '').trim();
@@ -1360,17 +1699,56 @@
 
       const res = evaluateQuizGuess(guess, state.artworkTitle);
       if (res.matched) {
+        const totalStrokes = Math.max(1, state.quizTotalStrokes || state.strokes.length || 1);
+        const solvedAt = state.quizTimelapseFinished
+          ? totalStrokes
+          : Math.max(1, Math.min(totalStrokes, state.quizCurrentStroke || 1));
         state.quizSolved = true;
-        dom.quizStatusText.textContent = `正解：『${state.artworkTitle}』`;
-        updatePlaqueAndHeaderForQuizState();
+        state.quizSolvedAtStroke = solvedAt;
+        state.quizSolvedByReveal = false;
+
+        const rank = computeQuizBuzzRank(solvedAt, totalStrokes);
+        dom.quizStatusText.textContent = `${rank.badge}：『${state.artworkTitle}』`;
+        completeQuizRevealVisuals(true);
         soundEngine.playGoldShimmerSound();
-        showToast(`正解！作者が見たのは『${state.artworkTitle}』でした`);
+        showToast(`${rank.shortLabel} 作者が見たのは『${state.artworkTitle}』でした`, 3400);
       } else if (res.kind === 'partial_close') {
         showToast(`おしい！「${res.matchedKeyword}」は入っています！もう少し具体的に当ててみて`, 3200);
       } else {
-        showToast(`惜しい！「${guess}」ではありません（「ヒント」も使えます）`);
+        showToast(`惜しい！「${guess}」ではありません（「続きを見る」や「ヒント」も使えます）`);
       }
     }
+
+    if (dom.quizPlayPauseBtn) {
+      dom.quizPlayPauseBtn.addEventListener('click', () => {
+        if (!state.quizHiddenMode || state.quizSolved) return;
+        if (state.quizTimelapseFinished || !activeTimelapseCtrl) {
+          playTimelapseAnimation();
+          return;
+        }
+        if (activeTimelapseCtrl.isPaused()) {
+          activeTimelapseCtrl.resume();
+        } else {
+          activeTimelapseCtrl.pause();
+        }
+      });
+    }
+
+    // Auto-pause quiz timelapse fairly the instant the player focuses or types into the answer box
+    function autoPauseQuizWhileTyping() {
+      if (
+        state.quizHiddenMode &&
+        !state.quizSolved &&
+        !state.quizTimelapseFinished &&
+        activeTimelapseCtrl &&
+        activeTimelapseCtrl.isQuizPaced &&
+        !activeTimelapseCtrl.isPaused()
+      ) {
+        activeTimelapseCtrl.pause();
+      }
+    }
+    dom.quizGuessInput.addEventListener('focus', autoPauseQuizWhileTyping);
+    dom.quizGuessInput.addEventListener('input', autoPauseQuizWhileTyping);
 
     dom.quizSubmitBtn.addEventListener('click', checkQuizGuess);
     dom.quizGuessInput.addEventListener('keydown', (e) => {
@@ -1399,15 +1777,22 @@
     });
 
     dom.quizRevealBtn.addEventListener('click', () => {
+      if (state.quizSolved) return;
       state.quizSolved = true;
-      dom.quizStatusText.textContent = `正解：『${state.artworkTitle}』`;
-      updatePlaqueAndHeaderForQuizState();
+      state.quizSolvedByReveal = true;
+      state.quizSolvedAtStroke = 0;
+      dom.quizStatusText.textContent = `答え：『${state.artworkTitle}』`;
+      completeQuizRevealVisuals(false);
     });
 
     if (dom.quizReplyCopyBtn) {
       dom.quizReplyCopyBtn.addEventListener('click', () => {
+        const total = Math.max(1, state.quizTotalStrokes || state.strokes.length || 1);
         const hintSuffix = state.quizHintCount > 0 ? `（ヒント${state.quizHintCount}回）` : '（ノーヒント！）';
-        const replyText = `『${state.artworkTitle}』見えた！${hintSuffix}\n同じ墨（#${state.seed}）で私も描き返します！ #墨見立`;
+        const strokeSummary = state.quizSolvedByReveal
+          ? `『${state.artworkTitle}』答えを見ました！なるほど！`
+          : `【${computeQuizBuzzRank(state.quizSolvedAtStroke || total, total).shortLabel}】『${state.artworkTitle}』見えた！${hintSuffix}`;
+        const replyText = `${strokeSummary}\n同じ墨（#${state.seed}）で私も描き返します！ #墨見立`;
         copyTextToClipboard(replyText, '回答結果をコピーしました（LINEやSNSに返信できます）');
       });
     }
@@ -1481,10 +1866,19 @@
         if (evt.key === 'Escape') modalsCtrl.closeAllModals();
         return;
       }
-      if (document.activeElement === dom.quizGuessInput) return;
+      const activeEl = document.activeElement;
+      const activeTag = activeEl && activeEl.tagName;
+      if (
+        activeEl === dom.quizGuessInput ||
+        activeTag === 'INPUT' ||
+        activeTag === 'TEXTAREA' ||
+        (activeEl && activeEl.isContentEditable)
+      ) {
+        return;
+      }
 
       if (state.phase === 'idle' && (evt.key === 'Enter' || evt.code === 'Space')) {
-        if (document.activeElement && document.activeElement.tagName === 'BUTTON' && document.activeElement !== dom.slamBtn) {
+        if (activeEl && activeTag === 'BUTTON' && activeEl !== dom.slamBtn) {
           return;
         }
         evt.preventDefault();
@@ -1502,13 +1896,31 @@
         return;
       }
 
-      if (evt.key.toLowerCase() === 'r' && !evt.ctrlKey && !evt.metaKey && state.phase === 'drawing') {
-        evt.preventDefault();
-        canvasCtrl.rotateCanvasBy90();
-        return;
+      if (state.phase !== 'drawing') return;
+
+      if (!evt.ctrlKey && !evt.metaKey && !evt.altKey) {
+        if (evt.key.toLowerCase() === 'r') {
+          evt.preventDefault();
+          canvasCtrl.rotateCanvasBy90();
+          return;
+        }
+        const shortcut = resolveDrawingKeyboardShortcut(evt.key, evt.code, state.brushSize);
+        if (shortcut) {
+          evt.preventDefault();
+          if (shortcut.type === 'tool') {
+            selectBrushTool(shortcut.tool);
+          } else if (shortcut.type === 'size') {
+            selectBrushSize(shortcut.size);
+          } else if (shortcut.type === 'resetZoom' && state.zoomActive) {
+            state.zoomActive = false;
+            state.zoomScale = 1.0;
+            canvasCtrl.applyZoomTransform();
+            showToast('等倍表示に戻しました', 1000);
+          }
+          return;
+        }
       }
 
-      if (state.phase !== 'drawing') return;
       const isMod = evt.ctrlKey || evt.metaKey;
       if (!isMod) return;
 
@@ -1522,7 +1934,7 @@
     });
 
     window.addEventListener('keyup', (evt) => {
-      if (evt.code === 'Space') setComparingOriginal(false);
+      if (evt.code === 'Space') setComparingOriginal(false, true);
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -1572,11 +1984,19 @@
         }
 
         if (artParam) {
+          const recoverFromCorruptShareUrl = () => {
+            state.hasSharedUrlSeed = false;
+            clearGameUrlParams();
+            showToast('共有URLの復元に失敗しました（URLが途中で切れている可能性があります）', 3600);
+            startTitleLiveDemo();
+          };
+
           const hydrateDecodedArt = (decoded) => {
             if (!decoded) {
-              startTitleLiveDemo();
+              recoverFromCorruptShareUrl();
               return;
             }
+            state.lastSavedGalleryId = null;
             state.pinkSplashed = decoded.pink;
             state.splatOpts = normalizeSplatOpts(spParam ? state.splatOpts : decoded.splatOpts);
             state.quizAuthorHint = decoded.quizAuthorHint || '';
@@ -1584,18 +2004,12 @@
             canvasCtrl.setCanvasRotation(decoded.rotation || rotParam || 0, false);
             state.strokes = decoded.strokes;
             brushEngine.redrawAllStrokes(state.strokes, true);
-            if (decoded.stampText) {
-              state.signatureMode = 'stamp';
-              state.stampText = decoded.stampText;
-              state.stampStyle = decoded.stampStyle;
-              state.signaturePos = decoded.signaturePos;
-              dom.sigStampTextInput.value = decoded.stampText;
-              dom.sigPosBtns.forEach((b) => b.classList.toggle('active', b.dataset.sigpos === state.signaturePos));
-              dom.sigSealStyleBtns.forEach((b) => b.classList.toggle('active', b.dataset.sealstyle === state.stampStyle));
-              modalsCtrl.setSignatureModeUI('stamp', false);
-            } else {
-              modalsCtrl.setSignatureModeUI('none', false);
-            }
+            applyArtworkSignatureState({
+              signatureMode: decoded.stampText ? 'stamp' : 'none',
+              stampText: decoded.stampText || '',
+              stampStyle: decoded.stampStyle || 'shubun',
+              signaturePos: decoded.signaturePos || 'right'
+            });
             dom.idleWatermark.classList.add('hidden');
             splatEngine.animateSumiSplatter(state.seed, state.pinkSplashed, true, state.splatOpts);
             proceedToShowcase(decoded.title, isQuiz, true);
@@ -1603,7 +2017,7 @@
           };
 
           if (artParam.startsWith('v3.') && typeof decodeQuizPayloadAnyAsync === 'function') {
-            decodeQuizPayloadAnyAsync(artParam).then(hydrateDecodedArt).catch(() => startTitleLiveDemo());
+            decodeQuizPayloadAnyAsync(artParam).then(hydrateDecodedArt).catch(recoverFromCorruptShareUrl);
             return;
           }
           const decoded = decodeQuizPayload(artParam);
@@ -1611,6 +2025,8 @@
             hydrateDecodedArt(decoded);
             return;
           }
+          recoverFromCorruptShareUrl();
+          return;
         }
 
         const savedDraft = loadDraftFromStorage();

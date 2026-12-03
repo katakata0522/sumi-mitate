@@ -72,6 +72,15 @@
     ensureAudioContext(forceForRecording = false) {
       const st = this.getState();
       if (!st.soundEnabled && !forceForRecording && !st.isRecordingVideo) return null;
+      if (
+        !forceForRecording &&
+        !st.isRecordingVideo &&
+        typeof navigator !== 'undefined' &&
+        navigator.userActivation &&
+        !navigator.userActivation.hasBeenActive
+      ) {
+        return null;
+      }
       if (!this.audioCtx && typeof window !== 'undefined') {
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
         if (AudioContextClass) {

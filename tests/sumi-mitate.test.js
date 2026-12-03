@@ -454,14 +454,31 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
     'isSafeImageDataUrl allows only raster image data URLs and rejects script/SVG/HTML schemes'
   );
 
-  // 14. V7 Review Upgrades: 300s Challenge Mode, Daily Ink, Charge/Swipe Physics, Minimal-Stroke Mitate, Partial Quiz & Quota Recovery
-  assert(config.CHALLENGE_TIME_SEC === 300, 'CHALLENGE_TIME_SEC is updated to 300 seconds (5 minutes)');
-  assert(config.CHALLENGE_PASS_PENALTY_SEC === 30, 'CHALLENGE_PASS_PENALTY_SEC is 30 seconds for 5-minute mode');
+  // 14. V7–V10 Upgrades: 150s Challenge Mode, Daily Ink, Charge/Swipe Physics, Early-Buzz Quiz & Title Bird Demo
+  assert(config.CHALLENGE_TIME_SEC === 150, 'CHALLENGE_TIME_SEC is updated to 150 seconds (2m30s)');
+  assert(config.CHALLENGE_PASS_PENALTY_SEC === 15, 'CHALLENGE_PASS_PENALTY_SEC is 15 seconds for 150-second mode');
   assert(
-    config.formatTimerDisplay(300) === '5:00' &&
+    config.formatTimerDisplay(150) === '2:30' &&
     config.formatTimerDisplay(65) === '1:05' &&
     config.formatTimerDisplay(9) === '0:09',
     'formatTimerDisplay formats countdown cleanly in M:SS'
+  );
+
+  // Early-Buzz Quiz pacing & stroke-count ranking
+  assert(
+    config.computeQuizTimelapseDurationMs(5) >= 5000 &&
+    config.computeQuizTimelapseDurationMs(20) <= 16500 &&
+    config.computeQuizTimelapseDurationMs(0) === 0,
+    'computeQuizTimelapseDurationMs paces unsolved quiz strokes cleanly for early-buzz guessing'
+  );
+  const rankGod = config.computeQuizBuzzRank(1, 6);
+  const rankEarly = config.computeQuizBuzzRank(3, 6);
+  const rankFull = config.computeQuizBuzzRank(6, 6);
+  assert(
+    rankGod.tier === 'god' && rankGod.badge.includes('1画目') &&
+    rankEarly.tier === 'early' && rankEarly.badge.includes('3/6画目') &&
+    rankFull.tier === 'solved' && rankFull.badge.includes('全6画'),
+    'computeQuizBuzzRank awards accurate神眼/早押し/全画 ranks based on solved stroke index'
   );
 
   const d1 = config.getDailyInkInfo(new Date(2026, 4, 15));
@@ -572,15 +589,30 @@ console.log('=== Running 墨見立 SUMI-MITATE Test Suite ===');
   const qRes = config.saveArtworkToGalleryWithStatus({ seed: 111222, artworkTitle: '龍', strokes: [mkStroke()] }, 'data:image/jpeg;base64,AAA=', quotaStore);
   assert(qRes.saved === true && qRes.trimmed === true && qRes.quotaError === false, 'saveArtworkToGalleryWithStatus recovers gracefully from QuotaExceededError');
 
-  // Sample artworks validation
+  // Sample artworks & Title Bird Live-Demo validation
   const samplesMod = require('../js/samples.js');
   assert(
+    samplesMod.TITLE_DEMO_ARTWORK &&
+    samplesMod.TITLE_DEMO_ARTWORK.seed === 318421 &&
+    samplesMod.TITLE_DEMO_ARTWORK.pinkSplashed === true &&
+    samplesMod.TITLE_DEMO_ARTWORK.title === '紅の鳥' &&
+    Array.isArray(samplesMod.TITLE_DEMO_ARTWORK.strokes) &&
+    samplesMod.TITLE_DEMO_ARTWORK.strokes.length >= 10 &&
     Array.isArray(samplesMod.SAMPLE_ARTWORKS) &&
-    samplesMod.SAMPLE_ARTWORKS.length >= 3 &&
+    samplesMod.SAMPLE_ARTWORKS.length >= 4 &&
     samplesMod.SAMPLE_ARTWORKS.every((s) => Array.isArray(s.strokes) && s.strokes.length >= 3) &&
     Array.isArray(samplesMod.MITATE_INSPIRATION_TIPS) &&
     samplesMod.MITATE_INSPIRATION_TIPS.length >= 5,
-    'Curated SAMPLE_ARTWORKS and MITATE_INSPIRATION_TIPS are valid'
+    'Curated TITLE_DEMO_ARTWORK (紅の鳥), SAMPLE_ARTWORKS, and MITATE_INSPIRATION_TIPS are valid'
+  );
+  assert(
+    indexHtml.includes('id="titleDemoCaption"') &&
+    indexHtml.includes('id="quizProgressRow"') &&
+    indexHtml.includes('id="quizPlayPauseBtn"') &&
+    indexHtml.includes('お題150秒') &&
+    indexHtml.includes('パス -15s') &&
+    !indexHtml.includes('お題5分'),
+    'index.html wires Phase 1 Title live-demo caption, Early-Buzz quiz pause/progress bar, and 150s challenge labels'
   );
 
   // 15. V8 Exhibition Poster Title & Atelier Game Screen Refinements
@@ -963,8 +995,264 @@ async function runSecurityHardeningChecks() {
   );
 }
 
+// 19. V10 Bugfix, Refactor & Optimization Regression Suite
+async function runV10AuditChecks() {
+  const fs = require('fs');
+  const path = require('path');
+  const brushMod = require('../js/brush-engine.js');
+
+  // 19a. Gallery in-place rename via replaceId (no duplicate cards created)
+  const storeMap = new Map();
+  const mockStore = {
+    getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+    setItem: (k, v) => storeMap.set(k, String(v)),
+    removeItem: (k) => storeMap.delete(k)
+  };
+  const strokeStub = [{ tool: 'sumi', size: 13, points: [{ x: 120, y: 120, w: 12 }, { x: 190, y: 170, w: 10 }] }];
+  const firstSave = config.saveArtworkToGalleryWithStatus(
+    { seed: 424242, rotation: 0, pinkSplashed: false, artworkTitle: '初号鳳凰', mode: 'free', signatureMode: 'none', strokes: strokeStub },
+    'data:image/jpeg;base64,AAA=',
+    mockStore
+  );
+  const secondSave = config.saveArtworkToGalleryWithStatus(
+    { seed: 424242, rotation: 0, pinkSplashed: false, artworkTitle: '改名鳳凰', mode: 'free', signatureMode: 'stamp', stampText: '見立', strokes: strokeStub },
+    'data:image/jpeg;base64,BBB=',
+    mockStore,
+    firstSave.entryId
+  );
+  assert(
+    firstSave.saved &&
+    typeof firstSave.entryId === 'string' &&
+    secondSave.saved &&
+    typeof secondSave.entryId === 'string' &&
+    secondSave.entryId !== firstSave.entryId &&
+    secondSave.items.length === 1 &&
+    secondSave.items[0].id === secondSave.entryId &&
+    secondSave.items[0].title === '改名鳳凰' &&
+    secondSave.items[0].stampText === '見立',
+    'saveArtworkToGalleryWithStatus updates existing gallery entry in place when replaceId is passed (no duplicates on rename)'
+  );
+
+  // 19b. Splatter command LRU cache (hits across <= 8 seeds, evicts oldest past 8)
+  const s1 = splatModule.buildSplatterDrawCommands(900001, false);
+  const s2 = splatModule.buildSplatterDrawCommands(900002, false);
+  const s3 = splatModule.buildSplatterDrawCommands(900003, true);
+  assert(
+    splatModule.buildSplatterDrawCommands(900001, false) === s1 &&
+    splatModule.buildSplatterDrawCommands(900002, false) === s2 &&
+    splatModule.buildSplatterDrawCommands(900003, true) === s3,
+    'buildSplatterDrawCommands LRU cache retains multiple recent seeds simultaneously'
+  );
+  for (let k = 0; k < 10; k++) {
+    splatModule.buildSplatterDrawCommands(910000 + k, false);
+  }
+  const s1Evicted = splatModule.buildSplatterDrawCommands(900001, false);
+  assert(
+    s1Evicted !== s1 && s1Evicted.length === s1.length,
+    'buildSplatterDrawCommands LRU cache evicts entries past 8-slot bound while preserving deterministic output'
+  );
+
+  // 19c. BrushEngine deferComposite + flushBufferedInk batching
+  const makeStubCtx = () => ({
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'round',
+    lineJoin: 'round',
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    drawImageCalls: 0,
+    save() {},
+    restore() {},
+    clearRect() {},
+    fillRect() {},
+    createPattern() { return null; },
+    createRadialGradient() { return { addColorStop() {} }; },
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    arc() {},
+    closePath() {},
+    fill() {},
+    stroke() {},
+    drawImage() { this.drawImageCalls++; }
+  });
+  const makeStubCanvas = () => {
+    const ctx = makeStubCtx();
+    return { width: 900, height: 900, _ctx: ctx, getContext: () => ctx };
+  };
+  const prevDocument = global.document;
+  global.document = { createElement: () => makeStubCanvas() };
+  try {
+    const drawCanvas = makeStubCanvas();
+    const fxCanvas = makeStubCanvas();
+    const be = new brushMod.BrushEngine(drawCanvas, fxCanvas, null);
+    const pts = [
+      { x: 100, y: 120, w: 14 },
+      { x: 130, y: 135, w: 12 },
+      { x: 170, y: 155, w: 10 }
+    ];
+    be.renderLiveSplineStep([pts[0]], 'sumi', drawCanvas._ctx, 0, true);
+    be.renderLiveSplineStep([pts[0], pts[1]], 'sumi', drawCanvas._ctx, 33, true);
+    be.renderLiveSplineStep(pts, 'sumi', drawCanvas._ctx, 77, true);
+    const drawsBeforeFlush = drawCanvas._ctx.drawImageCalls;
+    const flushed = be.flushBufferedInk(drawCanvas._ctx);
+    const drawsAfterFlush = drawCanvas._ctx.drawImageCalls;
+    const secondFlush = be.flushBufferedInk(drawCanvas._ctx);
+    assert(
+      drawsBeforeFlush === 0 && flushed === true && drawsAfterFlush > 0 && secondFlush === false,
+      'BrushEngine deferComposite defers Washi-tooth compositing until flushBufferedInk() is called once per frame'
+    );
+
+    const widthWrites = [];
+    let wVal = config.CANVAS_SIZE;
+    Object.defineProperty(fxCanvas, 'width', {
+      get() { return wVal; },
+      set(v) { widthWrites.push(v); wVal = v; }
+    });
+    be.clearFxCanvas();
+    assert(
+      widthWrites.length === 2 && widthWrites[0] === 1 && widthWrites[1] === config.CANVAS_SIZE,
+      'BrushEngine.clearFxCanvas forces backing-store reallocation (1 -> CANVAS_SIZE) to prevent stale GPU frames'
+    );
+  } finally {
+    global.document = prevDocument;
+  }
+
+  // 19d. CSS selector integrity & showcase/playing defensive rules
+  const cssSrc = fs.readFileSync(path.join(__dirname, '../css/styles.css'), 'utf8');
+  assert(
+    !cssSrc.includes('.idle-mode-btn') &&
+    !cssSrc.includes('.title-editorial-panel') &&
+    !cssSrc.includes('.quiz-author-hint-input') &&
+    !cssSrc.includes('.tool-dot.sumi') &&
+    !cssSrc.includes('.tool-dot.usuzumi') &&
+    cssSrc.includes('body:not([data-state="playing"]) .rotation-indicator-pill') &&
+    cssSrc.includes('body[data-state="playing"] #fxCanvas'),
+    'css/styles.css removes dead/mismatched selectors and enforces playing/showcase layer isolation'
+  );
+  // 19e. White correction brush uses exact untouched Washi pattern (strokes + single-tap dots)
+  const whiteRecorded = { strokes: [], fills: [] };
+  const whiteMockCtx = {
+    strokeStyle: '',
+    fillStyle: '',
+    lineWidth: 1,
+    lineCap: 'round',
+    lineJoin: 'round',
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    save() {},
+    restore() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    arc() {},
+    closePath() {},
+    stroke() { whiteRecorded.strokes.push(this.strokeStyle); },
+    fill() { whiteRecorded.fills.push(this.fillStyle); }
+  };
+  const exactWashiSentinel = { kind: 'EXACT_WASHI_PATTERN' };
+  const oldBrightSentinel = { kind: 'OLD_BRIGHT_WHITE' };
+  brushMod.renderStrokeSegment(
+    whiteMockCtx, 'white',
+    { x: 120, y: 120, w: 14 }, { x: 180, y: 150, w: 14 }, 14,
+    oldBrightSentinel, exactWashiSentinel, null, null, null
+  );
+  brushMod.renderStrokeSegment(
+    whiteMockCtx, 'white',
+    { x: 200, y: 200, w: 10 }, { x: 200, y: 200, w: 10 }, 10,
+    oldBrightSentinel, exactWashiSentinel, null, null, null
+  );
+  assert(
+    whiteRecorded.strokes.length === 2 &&
+    whiteRecorded.strokes.every((s) => s === exactWashiSentinel) &&
+    whiteRecorded.fills.length === 2 &&
+    whiteRecorded.fills.every((f) => f === exactWashiSentinel),
+    'White correction brush prefers exact coordinate-aligned washiPattern for both strokes and single-tap dots'
+  );
+
+  // 19f. UX Polish Items 1, 2, 4: Keyboard shortcuts, live brush cursor diameter, multi-touch undo/redo gesture
+  const canvasCtrlMod = require('../js/canvas-controller.js');
+  const expectedTools = [
+    ['1', 'sumi'],
+    ['2', 'usuzumi'],
+    ['3', 'shu'],
+    ['4', 'gold'],
+    ['5', 'white'],
+    ['6', 'eraser']
+  ];
+  assert(
+    expectedTools.every(([key, tool]) => {
+      const res = config.resolveDrawingKeyboardShortcut(key, '', 13);
+      return res && res.type === 'tool' && res.tool === tool;
+    }),
+    'resolveDrawingKeyboardShortcut maps keys 1-6 to sumi, usuzumi, shu, gold, white, eraser'
+  );
+
+  const stepDown1 = config.resolveDrawingKeyboardShortcut('[', 'BracketLeft', 13);
+  const stepDownClamp = config.resolveDrawingKeyboardShortcut('[', 'BracketLeft', 3);
+  const stepUp1 = config.resolveDrawingKeyboardShortcut(']', 'BracketRight', 13);
+  const stepUpClamp = config.resolveDrawingKeyboardShortcut(']', 'BracketRight', 26);
+  const unknownKey = config.resolveDrawingKeyboardShortcut('q', 'KeyQ', 13);
+  assert(
+    stepDown1 && stepDown1.type === 'size' && stepDown1.size === 6 &&
+    stepDownClamp && stepDownClamp.type === 'size' && stepDownClamp.size === 3 &&
+    stepUp1 && stepUp1.type === 'size' && stepUp1.size === 26 &&
+    stepUpClamp && stepUpClamp.type === 'size' && stepUpClamp.size === 26 &&
+    unknownKey === null,
+    'resolveDrawingKeyboardShortcut steps brush sizes [3, 6, 13, 26] with clamping and ignores unrelated keys'
+  );
+
+  assert(
+    canvasCtrlMod.evaluateMultiTouchTapGesture({ startTime: 1000, maxCount: 2, moved: false }, 1140) === 'undo' &&
+    canvasCtrlMod.evaluateMultiTouchTapGesture({ startTime: 1000, maxCount: 3, moved: false }, 1180) === 'redo' &&
+    canvasCtrlMod.evaluateMultiTouchTapGesture({ startTime: 1000, maxCount: 2, moved: true }, 1120) === null &&
+    canvasCtrlMod.evaluateMultiTouchTapGesture({ startTime: 1000, maxCount: 2, moved: false }, 1450) === null &&
+    canvasCtrlMod.evaluateMultiTouchTapGesture({ startTime: 1000, maxCount: 3, moved: false }, 1500) === null,
+    'evaluateMultiTouchTapGesture distinguishes crisp 2-finger Undo and 3-finger Redo taps from pinch/pan and slow holds'
+  );
+
+  assert(
+    Math.abs(canvasCtrlMod.computeBrushCursorDiameterPx(26, 'sumi', 450, false, 1) - 13) < 0.01 &&
+    Math.abs(canvasCtrlMod.computeBrushCursorDiameterPx(26, 'sumi', 450, true, 2) - 26) < 0.01 &&
+    Math.abs(canvasCtrlMod.computeBrushCursorDiameterPx(20, 'eraser', 900, false, 1) - 23) < 0.01 &&
+    canvasCtrlMod.computeBrushCursorDiameterPx(3, 'sumi', 450, false, 1) === 8,
+    'computeBrushCursorDiameterPx scales accurately by viewport width, zoom scale, eraser 1.15x factor, and 8px minimum'
+  );
+
+  // 19g. Usability Items 2, 3, 4: 0-key zoom reset, Shift/middle-button quick pan, hybrid tap/hold compare toggle
+  const resetZoomRes = config.resolveDrawingKeyboardShortcut('0', 'Digit0', 13);
+  const numpadResetRes = config.resolveDrawingKeyboardShortcut('0', 'Numpad0', 13);
+  assert(
+    resetZoomRes && resetZoomRes.type === 'resetZoom' &&
+    numpadResetRes && numpadResetRes.type === 'resetZoom',
+    'resolveDrawingKeyboardShortcut maps 0 / Digit0 / Numpad0 to resetZoom'
+  );
+
+  assert(
+    config.evaluateComparePointerRelease(95, false) === true &&
+    config.evaluateComparePointerRelease(110, true) === false &&
+    config.evaluateComparePointerRelease(420, false) === false &&
+    config.evaluateComparePointerRelease(420, true) === false,
+    'evaluateComparePointerRelease toggles lock on crisp tap (<260ms) and releases cleanly on press-and-hold (>=260ms)'
+  );
+
+  assert(
+    canvasCtrlMod.shouldStartQuickPan({ pointerType: 'mouse', button: 0, shiftKey: true }, { zoomActive: false, zoomDragMode: false }) === false &&
+    canvasCtrlMod.shouldStartQuickPan({ pointerType: 'mouse', button: 0, shiftKey: true }, { zoomActive: true, zoomDragMode: false }) === true &&
+    canvasCtrlMod.shouldStartQuickPan({ pointerType: 'mouse', button: 1, shiftKey: false }, { zoomActive: true, zoomDragMode: false }) === true &&
+    canvasCtrlMod.shouldStartQuickPan({ pointerType: 'mouse', button: 0, shiftKey: false }, { zoomActive: true, zoomDragMode: false }) === false &&
+    canvasCtrlMod.shouldStartQuickPan({ pointerType: 'touch', button: 0, shiftKey: true }, { zoomActive: true, zoomDragMode: false }) === false &&
+    canvasCtrlMod.shouldStartQuickPan({ pointerType: 'touch', button: 0, shiftKey: false }, { zoomActive: true, zoomDragMode: true }) === true,
+    'shouldStartQuickPan enables PC Shift+drag and middle-button drag only while zoomed without interfering with touch drawing'
+  );
+}
+
 runV3CodecChecks()
   .then(() => runSecurityHardeningChecks())
+  .then(() => runV10AuditChecks())
   .then(() => runServerChecks())
   .then(() => {
     console.log(`\nResults: ${passed} passed, ${failed} failed.`);
@@ -976,4 +1264,5 @@ runV3CodecChecks()
     console.error('Test error:', err);
     process.exit(1);
   });
+
 

@@ -19,8 +19,8 @@
     dir: o && typeof o.dir === 'number' ? Math.max(0, Math.min(4, Math.round(o.dir))) : 0
   }));
 
-  let _cachedCmdKey = '';
-  let _cachedCommands = null;
+  const MAX_CMD_CACHE_ENTRIES = 8;
+  const _cmdCache = new Map();
 
   function getCubicBezierPoint(t, p0, p1, p2, p3) {
     const inv = 1 - t;
@@ -52,8 +52,11 @@
   function buildSplatterDrawCommands(seed, includePink = false, splatOpts = null) {
     const opts = normalizeSplatOpts(splatOpts);
     const cacheKey = `${seed}:${includePink ? 1 : 0}:p${opts.power}d${opts.dir}`;
-    if (_cachedCmdKey === cacheKey && _cachedCommands) {
-      return _cachedCommands;
+    if (_cmdCache.has(cacheKey)) {
+      const hit = _cmdCache.get(cacheKey);
+      _cmdCache.delete(cacheKey);
+      _cmdCache.set(cacheKey, hit);
+      return hit;
     }
 
     const rand = createSeededRandom(seed);
@@ -350,8 +353,11 @@
     }
 
     commands.sort((a, b) => a.orderT - b.orderT);
-    _cachedCmdKey = cacheKey;
-    _cachedCommands = commands;
+    _cmdCache.set(cacheKey, commands);
+    if (_cmdCache.size > MAX_CMD_CACHE_ENTRIES) {
+      const oldestKey = _cmdCache.keys().next().value;
+      _cmdCache.delete(oldestKey);
+    }
     return commands;
   }
 
@@ -479,11 +485,6 @@
       this.washiOffscreen.height = CANVAS_SIZE;
       this.washiOffCtx = this.washiOffscreen.getContext('2d');
       this.washiPattern = null;
-
-      this.brightWashiOffscreen = document.createElement('canvas');
-      this.brightWashiOffscreen.width = CANVAS_SIZE;
-      this.brightWashiOffscreen.height = CANVAS_SIZE;
-      this.brightWashiOffCtx = this.brightWashiOffscreen.getContext('2d');
       this.brightWashiPattern = null;
 
       this._cachedBlackKey = '';
@@ -610,15 +611,8 @@
 
       ctx.restore();
       this.washiPattern = this.drawCtx.createPattern(this.washiOffscreen, 'no-repeat');
-
-      const bCtx = this.brightWashiOffCtx;
-      bCtx.save();
-      bCtx.fillStyle = '#fcfaf4';
-      bCtx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-      bCtx.globalAlpha = 0.24;
-      bCtx.drawImage(this.washiOffscreen, 0, 0);
-      bCtx.restore();
-      this.brightWashiPattern = this.drawCtx.createPattern(this.brightWashiOffscreen, 'no-repeat');
+      // Use the exact untouched Washi canvas pattern (1:1 coordinates) so white correction blends invisibly with blank paper
+      this.brightWashiPattern = this.washiPattern;
     }
 
     drawWashiBackground(ctx = this.splatCtx) {

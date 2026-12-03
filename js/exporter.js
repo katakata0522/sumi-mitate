@@ -46,6 +46,7 @@
       this.playTimelapseAnimation = options.playTimelapseAnimation;
       this.showToast = options.showToast;
       this.buildQuizShareUrl = options.buildQuizShareUrl;
+      this.copyTextToClipboard = options.copyTextToClipboard || null;
       this.soundEngine = options.soundEngine || null;
       this.onRecordingStateChange = options.onRecordingStateChange || null;
 
@@ -498,32 +499,19 @@
 
       // Desktop / iframe fallback: copy post text & URL cleanly without relying on blocked popups
       const fullSharePayload = `${shareText}\n${shareUrl}`;
-      let copied = false;
+      const successMsg = '共有テキストとURLをコピーしました（SNSやLINEに貼り付けて投稿できます）';
+      if (typeof this.copyTextToClipboard === 'function') {
+        this.copyTextToClipboard(fullSharePayload, successMsg);
+        return;
+      }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         try {
           await navigator.clipboard.writeText(fullSharePayload);
-          copied = true;
+          this.showToast(successMsg);
+          return;
         } catch (_) {}
       }
-      if (!copied) {
-        try {
-          const textarea = document.createElement('textarea');
-          textarea.value = fullSharePayload;
-          textarea.setAttribute('readonly', '');
-          textarea.style.position = 'fixed';
-          textarea.style.top = '-9999px';
-          textarea.style.left = '-9999px';
-          document.body.appendChild(textarea);
-          textarea.select();
-          copied = Boolean(document.execCommand('copy'));
-          document.body.removeChild(textarea);
-        } catch (_) {}
-      }
-      this.showToast(
-        copied
-          ? '共有テキストとURLをコピーしました（SNSやLINEに貼り付けて投稿できます）'
-          : 'お使いのブラウザでは共有メニューを開けませんでした'
-      );
+      this.showToast('お使いのブラウザでは共有メニューを開けませんでした');
     }
 
     exportTimelapseVideo() {

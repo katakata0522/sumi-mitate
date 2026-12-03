@@ -9,8 +9,8 @@
   const CANVAS_SIZE = 900;
   // 修正液の総容量（中筆でキャンバス約8本分、極細なら瞳や毛筋のハイライトをたっぷり描き込み可能）
   const MAX_WHITE_INK_DISTANCE = 7800;
-  const CHALLENGE_TIME_SEC = 300; // 5分（300秒）
-  const CHALLENGE_PASS_PENALTY_SEC = 30;
+  const CHALLENGE_TIME_SEC = 150; // 150秒（2分30秒）
+  const CHALLENGE_PASS_PENALTY_SEC = 15;
   const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
   // O(1) lookup table for Base64-URL decoding
@@ -19,7 +19,7 @@
     B64_DECODE_TABLE[B64_CHARS.charCodeAt(i)] = i;
   }
 
-  // 130 curated challenge prompts across mythical beasts, animals, characters & comical motifs
+  // 140 curated challenge prompts across mythical beasts, animals, characters & comical motifs
   const CHALLENGE_WORDS = [
     // 神獣・幻想・伝説 (20)
     '龍', '鳳凰', 'ペガサス', '九尾の狐', '麒麟',
@@ -436,6 +436,51 @@
     }
     const base = 1150 + sCount * 95 + segCount * 11;
     return Math.round(Math.max(1300, Math.min(5400, base)));
+  }
+
+  /**
+   * Computes a suspenseful, stroke-readable timelapse duration for Early-Buzz Quiz mode
+   * ("何画目でわかった？"), giving players real time (~1s per stroke) to watch and buzz in.
+   */
+  function computeQuizTimelapseDurationMs(strokeCount) {
+    const sCount = Math.max(0, Math.round(Number(strokeCount) || 0));
+    if (sCount === 0) return 0;
+    if (sCount === 1) return 2400;
+    const perStrokeMs = sCount <= 6 ? 1200 : (sCount <= 12 ? 980 : 760);
+    return Math.round(Math.max(3600, Math.min(16500, sCount * perStrokeMs)));
+  }
+
+  /**
+   * Computes celebratory speed-rank labels when a player solves an Early-Buzz timelapse quiz.
+   */
+  function computeQuizBuzzRank(solvedAtStroke, totalStrokes) {
+    const total = Math.max(1, Math.round(Number(totalStrokes) || 1));
+    const at = Math.max(1, Math.min(total, Math.round(Number(solvedAtStroke) || total)));
+    if (at === 1 && total > 1) {
+      return {
+        tier: 'god',
+        solvedAtStroke: 1,
+        totalStrokes: total,
+        badge: '神眼！1画目で的中',
+        shortLabel: `神眼！1/${total}画目で的中！`
+      };
+    }
+    if (at < total) {
+      return {
+        tier: 'early',
+        solvedAtStroke: at,
+        totalStrokes: total,
+        badge: `早押し！${at}/${total}画目で正解`,
+        shortLabel: `早押し！${at}/${total}画目で的中！`
+      };
+    }
+    return {
+      tier: 'solved',
+      solvedAtStroke: total,
+      totalStrokes: total,
+      badge: `見事！全${total}画で正解`,
+      shortLabel: `全${total}画で正解！`
+    };
   }
 
   function getStampCharLayout(rawName) {
@@ -1395,16 +1440,15 @@
    * Saves completed artwork to gallery with automatic QuotaExceeded recovery
    * (gracefully trims oldest items or drops oldest thumbnails rather than failing silently).
    */
-  function saveArtworkToGalleryWithStatus(state, thumbnailDataUrl = '', storage = null) {
+  function saveArtworkToGalleryWithStatus(state, thumbnailDataUrl = '', storage = null, replaceId = null) {
     const store = getSafeLocalStorage(storage);
     if (!store || !state || !state.seed) {
-      return { items: [], saved: false, trimmed: false, quotaError: false };
+      return { items: [], saved: false, trimmed: false, quotaError: false, entryId: null };
     }
 
     const list = loadGalleryFromStorage(store);
     const payload = encodeQuizPayload(state);
     const id = `${state.seed}_${state.rotation || 0}_${state.artworkTitle || '龍'}`;
-    const existingIdx = list.findIndex((item) => item.id === id);
     const mitate = evaluateMitateStyle(state.strokes);
     const entry = {
       id,
@@ -1425,8 +1469,11 @@
       createdAt: Date.now()
     };
 
-    if (existingIdx >= 0) {
-      list.splice(existingIdx, 1);
+    // Remove matching entry or prior entry being renamed/updated so Showcase edits never duplicate gallery cards
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].id === id || (replaceId && list[i].id === replaceId)) {
+        list.splice(i, 1);
+      }
     }
     list.unshift(entry);
     while (list.length > MAX_GALLERY_ITEMS) {
@@ -1437,7 +1484,7 @@
     while (list.length > 0) {
       try {
         store.setItem(GALLERY_STORAGE_KEY, JSON.stringify(list));
-        return { items: list, saved: true, trimmed, quotaError: false };
+        return { items: list, saved: true, trimmed, quotaError: false, entryId: id };
       } catch (_) {
         trimmed = true;
         if (list.length > 1) {
@@ -1445,15 +1492,15 @@
         } else if (list[0].thumb) {
           list[0].thumb = '';
         } else {
-          return { items: loadGalleryFromStorage(store), saved: false, trimmed: true, quotaError: true };
+          return { items: loadGalleryFromStorage(store), saved: false, trimmed: true, quotaError: true, entryId: null };
         }
       }
     }
-    return { items: [], saved: false, trimmed: true, quotaError: true };
+    return { items: [], saved: false, trimmed: true, quotaError: true, entryId: null };
   }
 
-  function saveArtworkToGallery(state, thumbnailDataUrl = '', storage = null) {
-    return saveArtworkToGalleryWithStatus(state, thumbnailDataUrl, storage).items;
+  function saveArtworkToGallery(state, thumbnailDataUrl = '', storage = null, replaceId = null) {
+    return saveArtworkToGalleryWithStatus(state, thumbnailDataUrl, storage, replaceId).items;
   }
 
   function deleteArtworkFromGallery(id, storage = null) {
@@ -1570,7 +1617,59 @@
     } catch (_) {}
   }
 
+  const BRUSH_SIZE_STEPS = [3, 6, 13, 26];
+  const TOOL_SHORTCUT_KEYS = {
+    '1': 'sumi',
+    '2': 'usuzumi',
+    '3': 'shu',
+    '4': 'gold',
+    '5': 'white',
+    '6': 'eraser'
+  };
+
+  function resolveDrawingKeyboardShortcut(key, code, currentSize = 13) {
+    if (typeof key === 'string' && TOOL_SHORTCUT_KEYS[key]) {
+      return { type: 'tool', tool: TOOL_SHORTCUT_KEYS[key] };
+    }
+    if (key === '0' || code === 'Digit0' || code === 'Numpad0') {
+      return { type: 'resetZoom' };
+    }
+    const isSmaller = key === '[' || code === 'BracketLeft' || key === '-';
+    const isLarger = key === ']' || code === 'BracketRight' || key === '+' || key === '=';
+    if (!isSmaller && !isLarger) return null;
+
+    let nearestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < BRUSH_SIZE_STEPS.length; i++) {
+      const d = Math.abs(BRUSH_SIZE_STEPS[i] - Number(currentSize));
+      if (d < bestDist) {
+        bestDist = d;
+        nearestIdx = i;
+      }
+    }
+    const nextIdx = isSmaller
+      ? Math.max(0, nearestIdx - 1)
+      : Math.min(BRUSH_SIZE_STEPS.length - 1, nearestIdx + 1);
+    return { type: 'size', size: BRUSH_SIZE_STEPS[nextIdx] };
+  }
+
+  /**
+   * Hybrid compare button behavior:
+   * - Crisp short tap (< tapThresholdMs) toggles locked compare ON/OFF for one-handed mobile viewing.
+   * - Press-and-hold (>= tapThresholdMs) releases compare preview cleanly upon lifting.
+   */
+  function evaluateComparePointerRelease(holdDurationMs, wasLockedBeforeDown, tapThresholdMs = 260) {
+    const elapsed = Math.max(0, Number(holdDurationMs) || 0);
+    if (elapsed < tapThresholdMs) {
+      return !Boolean(wasLockedBeforeDown);
+    }
+    return false;
+  }
+
   exports.CANVAS_SIZE = CANVAS_SIZE;
+  exports.BRUSH_SIZE_STEPS = BRUSH_SIZE_STEPS;
+  exports.resolveDrawingKeyboardShortcut = resolveDrawingKeyboardShortcut;
+  exports.evaluateComparePointerRelease = evaluateComparePointerRelease;
   exports.MAX_WHITE_INK_DISTANCE = MAX_WHITE_INK_DISTANCE;
   exports.CHALLENGE_TIME_SEC = CHALLENGE_TIME_SEC;
   exports.CHALLENGE_PASS_PENALTY_SEC = CHALLENGE_PASS_PENALTY_SEC;
@@ -1589,6 +1688,8 @@
   exports.evaluateMitateStyle = evaluateMitateStyle;
   exports.formatShowcaseMediumLabel = formatShowcaseMediumLabel;
   exports.computeTimelapseDurationMs = computeTimelapseDurationMs;
+  exports.computeQuizTimelapseDurationMs = computeQuizTimelapseDurationMs;
+  exports.computeQuizBuzzRank = computeQuizBuzzRank;
   exports.getStampCharLayout = getStampCharLayout;
   exports.encodeU12 = encodeU12;
   exports.decodeU12 = decodeU12;

@@ -195,9 +195,9 @@
     });
 
     // ==================== Gallery & Curated Minimal-Stroke Samples ====================
-    function updateGalleryCountBadge() {
+    function updateGalleryCountBadge(preloadedItems = null) {
       if (!galleryCountBadge) return;
-      const items = loadGalleryFromStorage();
+      const items = Array.isArray(preloadedItems) ? preloadedItems : loadGalleryFromStorage();
       galleryCountBadge.textContent = String(items.length);
       galleryCountBadge.classList.toggle('empty', items.length === 0);
     }
@@ -251,7 +251,7 @@
       }
     }
 
-    function setGalleryTab(tabName) {
+    function setGalleryTab(tabName, preloadedItems = null) {
       activeGalleryTab = tabName === 'samples' ? 'samples' : 'mine';
       if (galleryTabBtns) {
         galleryTabBtns.forEach((btn) => {
@@ -260,12 +260,13 @@
           btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
         });
       }
-      renderGalleryModalList();
+      renderGalleryModalList(preloadedItems);
     }
 
-    function renderGalleryModalList() {
+    function renderGalleryModalList(preloadedItems = null) {
       if (!galleryGrid) return;
-      updateGalleryCountBadge();
+      const items = Array.isArray(preloadedItems) ? preloadedItems : loadGalleryFromStorage();
+      updateGalleryCountBadge(items);
       galleryGrid.replaceChildren();
 
       if (activeGalleryTab === 'samples') {
@@ -334,7 +335,6 @@
         return;
       }
 
-      const items = loadGalleryFromStorage();
       if (items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'gallery-empty-msg';
@@ -389,8 +389,11 @@
         delBtn.className = 'gallery-card-btn';
         delBtn.textContent = '削除';
         delBtn.addEventListener('click', () => {
-          deleteArtworkFromGallery(item.id);
-          renderGalleryModalList();
+          const remaining = deleteArtworkFromGallery(item.id);
+          if (state.lastSavedGalleryId === item.id) {
+            state.lastSavedGalleryId = null;
+          }
+          renderGalleryModalList(remaining);
           showToast('作品を画廊から削除しました');
         });
 
@@ -405,8 +408,8 @@
       }
     }
 
-    function openGalleryModal(initialTab = 'mine') {
-      setGalleryTab(initialTab);
+    function openGalleryModal(initialTab = 'mine', preloadedItems = null) {
+      setGalleryTab(initialTab, preloadedItems);
       galleryModal.classList.add('open');
     }
 
@@ -480,10 +483,13 @@
       savePreviewImg.src = previewCanvas.toDataURL('image/jpeg', 0.92);
     }
 
-    function saveCurrentArtworkToGallery() {
+    function saveCurrentArtworkToGallery(replaceId = null) {
       const thumb = exporter.buildGalleryThumbnailDataUrl();
-      const res = saveArtworkToGalleryWithStatus(state, thumb);
-      updateGalleryCountBadge();
+      const res = saveArtworkToGalleryWithStatus(state, thumb, null, replaceId);
+      if (res.saved && res.entryId) {
+        state.lastSavedGalleryId = res.entryId;
+      }
+      updateGalleryCountBadge(res.items);
       if (res.quotaError) {
         showToast('ブラウザの保存容量がいっぱいのため、画廊への自動保存をスキップしました');
       } else if (res.trimmed) {
@@ -519,7 +525,7 @@
     if (openGalleryBtn) {
       openGalleryBtn.addEventListener('click', () => {
         const items = loadGalleryFromStorage();
-        openGalleryModal(items.length === 0 ? 'samples' : 'mine');
+        openGalleryModal(items.length === 0 ? 'samples' : 'mine', items);
       });
     }
     if (openSamplesFromHelpBtn) {
@@ -582,7 +588,7 @@
       saveViaShareBtn.addEventListener('click', () => exporter.shareCanvasForPhotoSave(activeSaveKind));
     }
 
-    [galleryModal, signatureModal, shareActionModal, saveActionModal, helpGuideModal, confirmActionModal].forEach((modalEl) => {
+    [revelationModal, galleryModal, signatureModal, shareActionModal, saveActionModal, helpGuideModal, confirmActionModal].forEach((modalEl) => {
       if (!modalEl) return;
       modalEl.addEventListener('click', (evt) => {
         if (evt.target === modalEl) {

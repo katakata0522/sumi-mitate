@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@500;700;900&family=Shippori+Mincho:wght@600;800&family=Yuji+Syuku&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./css/styles.css?v=20261201j" />
+  <link rel="stylesheet" href="./css/styles.css?v=20261201p" />
 </head>
 <body>
   <!-- インラインSVGアイコンスプライト（OS絵文字を排除し世界観を統一） -->
@@ -160,7 +160,7 @@
           <div class="hud-pill-group" role="tablist" aria-label="ゲームモード選択">
             <button type="button" class="mode-btn active" id="modeFreeBtn">自由</button>
             <button type="button" class="mode-btn" id="modeDailyBtn">今日の一墨</button>
-            <button type="button" class="mode-btn" id="modeChallengeBtn">お題5分</button>
+            <button type="button" class="mode-btn" id="modeChallengeBtn">お題150秒</button>
           </div>
         </div>
 
@@ -184,8 +184,8 @@
       <div class="center-prompt-badge hidden" id="promptBadge">
         <span class="prompt-label" id="promptLabel">お題</span>
         <span class="prompt-word" id="promptWord">龍</span>
-        <button type="button" class="pass-word-btn is-hidden-init" id="passChallengeBtn" title="残り時間を30秒消費して別のお題に変更">パス -30s</button>
-        <span class="timer-chip is-hidden-init" id="timerChip">5:00</span>
+        <button type="button" class="pass-word-btn is-hidden-init" id="passChallengeBtn" title="残り時間を15秒消費して別のお題に変更">パス -15s</button>
+        <span class="timer-chip is-hidden-init" id="timerChip">2:30</span>
       </div>
     </header>
 
@@ -206,13 +206,13 @@
             <span>回転</span>
             <span class="stage-chip-val hidden" id="rotateBtnLabel"></span>
           </button>
-          <button type="button" class="stage-chip-btn" id="compareDrawBtn" title="押している間、自分の線を透かして元の墨を確認（長押し / Space）">
+          <button type="button" class="stage-chip-btn" id="compareDrawBtn" aria-pressed="false" title="短タップで固定切替・長押しで一時確認（Spaceキー対応）">
             <svg class="ui-icon" aria-hidden="true"><use href="#icon-eye"></use></svg>
             <span>元の墨</span>
           </button>
 
           <div class="extra-menu-anchor" id="extraMenuAnchor">
-            <button type="button" class="stage-chip-btn" id="extraToolsBtn" aria-expanded="false" aria-controls="extraToolsPopover" title="紅しぶき・前の墨・URL共有メニューを開く">
+            <button type="button" class="stage-chip-btn" id="extraToolsBtn" aria-expanded="false" aria-controls="extraToolsPopover" title="紅しぶき・線リセット・前の墨・URL共有メニューを開く">
               <svg class="ui-icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg>
               <span>仕掛け</span>
               <span class="extra-active-dot hidden" id="extraActiveDot" aria-hidden="true"></span>
@@ -224,6 +224,13 @@
                 <span class="extra-item-body">
                   <span class="extra-item-title">紅しぶきを重ねる<span class="extra-state-pill" id="pinkStatusBadge">OFF</span></span>
                   <span class="extra-item-desc">黒墨の上に鮮やかな紅の飛沫を追加／解除</span>
+                </span>
+              </button>
+              <button type="button" class="extra-menu-item" id="clearStrokesBtn" role="menuitem" disabled>
+                <span class="extra-item-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-eraser"></use></svg></span>
+                <span class="extra-item-body">
+                  <span class="extra-item-title">自分の線だけ全消し</span>
+                  <span class="extra-item-desc">墨は残したまま描いた線だけ消去</span>
                 </span>
               </button>
               <button type="button" class="extra-menu-item" id="prevInkBtn" role="menuitem" disabled>
@@ -282,11 +289,11 @@
                   <svg class="ui-icon" aria-hidden="true"><use href="#icon-grid"></use></svg>
                   <span>9方向</span>
                 </button>
-                <button type="button" class="zoom-spot-btn" id="zoomPanDragBtn" title="指やマウスドラッグで表示位置を自由移動">
+                <button type="button" class="zoom-spot-btn" id="zoomPanDragBtn" title="指やマウスドラッグで表示位置を自由移動（PCはShift＋ドラッグ／中ボタンドラッグでも移動可）">
                   <svg class="ui-icon" aria-hidden="true"><use href="#icon-move"></use></svg>
                   <span>移動</span>
                 </button>
-                <button type="button" class="zoom-spot-btn" id="zoomCloseBtn">×等倍</button>
+                <button type="button" class="zoom-spot-btn" id="zoomCloseBtn" title="等倍表示に戻す（キー: 0）">×等倍</button>
               </div>
               <div class="zoom-grid-3x3 collapsed" id="zoomGrid3x3">
                 <button type="button" class="zoom-cell-btn" data-gx="0" data-gy="0" title="左上">↖</button>
@@ -309,6 +316,7 @@
               <span class="washi-reg-corner br" aria-hidden="true"></span>
               <div class="idle-seed-notice hidden" id="idleSeedNotice">挑戦状の墨 セット完了</div>
             </div>
+            <div class="title-demo-caption" id="titleDemoCaption" aria-hidden="true"></div>
 
             <!-- 作画時の右下ズーム操作チップ（画面外へ邪魔せず直感配置） -->
             <button type="button" class="canvas-zoom-corner-btn" id="zoomToggleBtn" title="2倍ズームで細部を描き込む（2本指ピンチ・ホイール対応）" aria-label="キャンバスを拡大">
@@ -343,7 +351,7 @@
         <div class="idle-mode-picker" id="idleModePicker" role="group" aria-label="遊び方モード選択">
           <button type="button" class="idle-mode-card active" data-selectmode="free" aria-pressed="true">自由見立て</button>
           <button type="button" class="idle-mode-card" data-selectmode="daily" aria-pressed="false">今日の一墨</button>
-          <button type="button" class="idle-mode-card" data-selectmode="challenge" aria-pressed="false">お題5分</button>
+          <button type="button" class="idle-mode-card" data-selectmode="challenge" aria-pressed="false">お題150秒</button>
         </div>
         <p class="title-gesture-cue">長押しで飛沫の勢い変化 · 和紙スワイプで方向指定</p>
       </section>
@@ -359,27 +367,27 @@
         <div class="draw-dock">
           <!-- 1段目：六つの筆（濃墨・淡墨・朱・金泥・白修正・線消し） -->
           <div class="dock-brush-row" role="toolbar" aria-label="筆の種類">
-            <button type="button" class="tool-btn ink-primary active" id="toolSumiBtn" title="最初の飛沫と同化する漆黒の濃墨毛筆（滲み・掠れ・微細しぶきつき）">
+            <button type="button" class="tool-btn ink-primary active" id="toolSumiBtn" title="最初の飛沫と同化する漆黒の濃墨毛筆（キー: 1）">
               <svg class="ink-swatch-icon sumi-swatch" aria-hidden="true"><use href="#icon-sumi-splat"></use></svg>
               <span>濃墨</span>
             </button>
-            <button type="button" class="tool-btn ink-primary" id="toolUsuzumiBtn" title="最初の墨を水で薄めた淡墨毛筆（陰影・奥行き・重ね塗り用）">
+            <button type="button" class="tool-btn ink-primary" id="toolUsuzumiBtn" title="最初の墨を水で薄めた淡墨毛筆（キー: 2）">
               <svg class="ink-swatch-icon usuzumi-swatch" aria-hidden="true"><use href="#icon-sumi-splat"></use></svg>
               <span>淡墨</span>
             </button>
-            <button type="button" class="tool-btn ink-primary" id="toolShuBtn" title="差し色に映える伝統の朱墨毛筆（目・花・炎・装飾用）">
+            <button type="button" class="tool-btn ink-primary" id="toolShuBtn" title="差し色に映える伝統の朱墨毛筆（キー: 3）">
               <svg class="ink-swatch-icon shu-swatch" aria-hidden="true"><use href="#icon-sumi-splat"></use></svg>
               <span>朱墨</span>
             </button>
-            <button type="button" class="tool-btn" id="toolGoldBtn" title="仕上げに輝く金泥（ゴールド）筆">
+            <button type="button" class="tool-btn" id="toolGoldBtn" title="仕上げに輝く金泥（ゴールド）筆（キー: 4）">
               <span class="tool-dot gold"></span>
               <span>金泥</span>
             </button>
-            <button type="button" class="tool-btn" id="toolWhiteBtn" title="元の墨を白く削り、白目やハイライトを入れられる白修正筆（回数無制限）">
+            <button type="button" class="tool-btn" id="toolWhiteBtn" title="和紙そのままの紙肌で元の墨を自然に抜き、白目やハイライトを入れられる白修正筆（キー: 5）">
               <span class="tool-dot white"></span>
               <span>白修正</span>
             </button>
-            <button type="button" class="tool-btn" id="toolEraserBtn" title="最初の墨は消さずに、自分が後から描いた線だけを消す">
+            <button type="button" class="tool-btn" id="toolEraserBtn" title="最初の墨は消さずに、自分が後から描いた線だけを消す（キー: 6）">
               <svg class="ui-icon" aria-hidden="true"><use href="#icon-eraser"></use></svg>
               <span>線消し</span>
             </button>
@@ -388,10 +396,10 @@
           <!-- 2段目：筆の太さ・戻る進む ＆ 主役クライマックスボタン「見えた！」 -->
           <div class="dock-action-row">
             <div class="size-selector" aria-label="筆の太さ">
-              <button type="button" class="size-btn" data-size="3" title="極細筆（瞳・牙・細部用）"><span class="size-dot-xs"></span></button>
-              <button type="button" class="size-btn" data-size="6" title="細筆"><span class="size-dot-sm"></span></button>
-              <button type="button" class="size-btn active" data-size="13" title="中筆"><span class="size-dot-md"></span></button>
-              <button type="button" class="size-btn" data-size="26" title="太筆"><span class="size-dot-lg"></span></button>
+              <button type="button" class="size-btn" data-size="3" title="極細筆（太さ切替: [ / ]）"><span class="size-dot-xs"></span></button>
+              <button type="button" class="size-btn" data-size="6" title="細筆（太さ切替: [ / ]）"><span class="size-dot-sm"></span></button>
+              <button type="button" class="size-btn active" data-size="13" title="中筆（太さ切替: [ / ]）"><span class="size-dot-md"></span></button>
+              <button type="button" class="size-btn" data-size="26" title="太筆（太さ切替: [ / ]）"><span class="size-dot-lg"></span></button>
             </div>
 
             <div class="tool-group history-group">
@@ -425,15 +433,19 @@
                 <button type="button" class="zoom-spot-btn quiz-counter-btn" id="quizDrawSameInkBtn" title="作者と同じこの墨を使って、自分なら何に見立てるか描いてみる">同じ墨で描く</button>
               </div>
             </div>
+            <div class="quiz-progress-row hidden" id="quizProgressRow">
+              <span class="quiz-progress-text" id="quizProgressText">作画待機中…</span>
+              <button type="button" class="zoom-spot-btn quiz-pause-btn" id="quizPlayPauseBtn" title="作画を一時停止・再開（回答欄の入力中は自動で止まります）">一時停止</button>
+            </div>
             <div class="quiz-guess-form">
-              <input type="text" class="quiz-guess-input" id="quizGuessInput" maxlength="24" placeholder="答えを入力（ひらがなOK）" autocomplete="off" />
+              <input type="text" class="quiz-guess-input" id="quizGuessInput" maxlength="24" placeholder="わかった瞬間に早押し入力（ひらがなOK）" autocomplete="off" />
               <button type="button" class="finish-cta-btn quiz-submit-btn" id="quizSubmitBtn">回答</button>
             </div>
           </div>
 
           <!-- 上段：控えめな補助バー（元の墨比較・額装後の落款/題名編集） -->
           <div class="showcase-utility-strip">
-            <button type="button" class="utility-ghost-btn" id="compareShowcaseBtn" title="押している間、元の墨だけを表示（Spaceキー対応）">
+            <button type="button" class="utility-ghost-btn" id="compareShowcaseBtn" aria-pressed="false" title="短タップで固定切替・長押しで一時確認（Spaceキー対応）">
               <svg class="ui-icon" aria-hidden="true"><use href="#icon-eye"></use></svg>
               <span>元の墨と見比べる</span>
             </button>
@@ -482,7 +494,7 @@
         />
         <span class="revelation-suffix">が。」</span>
       </div>
-      <p class="challenge-lock-notice hidden" id="challengeLockNotice">お題5分モードのため、題名は固定されています</p>
+      <p class="challenge-lock-notice hidden" id="challengeLockNotice">お題150秒モードのため、題名は固定されています</p>
       <p class="reveal-post-note">※ 落款印・サインやクイズ用ヒントは、額装後にいつでも添えられます</p>
 
       <div class="revelation-btns">
@@ -707,7 +719,7 @@
           <ol class="help-step-list">
             <li><strong>墨を飛ばす：</strong>「バーンってやる」の長押し時間で飛沫の勢いが変化。和紙を直接払うと、その方向へ飛沫が飛びます。</li>
             <li><strong>自由に描き足して見立てる：</strong>さらっとひと筆で閃きを形にしても、何十筆もじっくり細部まで描き込んでも自由です。回転や濃淡を活かして見えたものを描きましょう。</li>
-            <li><strong>3つのモード：</strong>時間無制限の「自由見立て」、毎日みんな同じ墨で対決する「今日の一墨」、じっくり5分（300秒）挑戦する「お題5分」から選べます。</li>
+            <li><strong>3つのモード：</strong>時間無制限の「自由見立て」、毎日みんな同じ墨で対決する「今日の一墨」、じっくり150秒（2分30秒）挑戦する「お題150秒」から選べます。</li>
           </ol>
           <button type="button" class="sub-pill-btn gold-accent help-samples-btn" id="openSamplesFromHelpBtn">
             <svg class="ui-icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg>
@@ -736,15 +748,15 @@
             </div>
             <div class="help-item">
               <div class="help-item-name"><span class="tool-dot white"></span>白修正</div>
-              <p>最初の墨を削ったり白目・ハイライトを何度でも入れられます。</p>
+              <p>和紙そのままの色・質感で元の墨を自然に抜き、白目やハイライトを何度でも入れられます。</p>
             </div>
             <div class="help-item">
               <div class="help-item-name"><svg class="ui-icon" aria-hidden="true"><use href="#icon-eraser"></use></svg>線消し</div>
               <p>最初の墨しぶきは残したまま、自分が後から描いた線だけを消せます。</p>
             </div>
             <div class="help-item">
-              <div class="help-item-name"><svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate"></use></svg>回転・拡大・元の墨・仕掛け</div>
-              <p>和紙上で90°回転（Rキー）・元の墨比較（Space長押し）、和紙右下から拡大（ピンチ対応）。「仕掛け」から紅しぶき追加、発想ヒント、前の墨への復元、同じ墨URL共有が使えます。</p>
+              <div class="help-item-name"><svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate"></use></svg>回転・拡大・ショートカット</div>
+              <p>スマホは2本指タップで1画戻る・3本指タップで1画進む・2本指ピンチで拡大。PCは数字キー 1〜6 で筆切替、[ / ] で太さ変更、Rで回転、拡大中はShift＋ドラッグ／中ボタンドラッグで移動・0キーで等倍。元の墨ボタンは短タップで切替・長押し（またはSpace）で一時比較できます。</p>
             </div>
           </div>
         </section>
@@ -785,15 +797,15 @@
   <div class="toast-msg" id="toastMsg" role="status" aria-live="polite"></div>
 
   <!-- モジュールスクリプト群 -->
-  <script src="./js/config.js?v=20261201j"></script>
-  <script src="./js/samples.js?v=20261201j"></script>
-  <script src="./js/audio.js?v=20261201j"></script>
-  <script src="./js/splat-engine.js?v=20261201j"></script>
-  <script src="./js/brush-engine.js?v=20261201j"></script>
-  <script src="./js/signature-engine.js?v=20261201j"></script>
-  <script src="./js/exporter.js?v=20261201j"></script>
-  <script src="./js/canvas-controller.js?v=20261201j"></script>
-  <script src="./js/modals-controller.js?v=20261201j"></script>
-  <script src="./js/app.js?v=20261201j"></script>
+  <script src="./js/config.js?v=20261201p"></script>
+  <script src="./js/samples.js?v=20261201p"></script>
+  <script src="./js/audio.js?v=20261201p"></script>
+  <script src="./js/splat-engine.js?v=20261201p"></script>
+  <script src="./js/brush-engine.js?v=20261201p"></script>
+  <script src="./js/signature-engine.js?v=20261201p"></script>
+  <script src="./js/exporter.js?v=20261201p"></script>
+  <script src="./js/canvas-controller.js?v=20261201p"></script>
+  <script src="./js/modals-controller.js?v=20261201p"></script>
+  <script src="./js/app.js?v=20261201p"></script>
 </body>
 </html>

@@ -267,19 +267,35 @@
     }
 
     if (tool === 'white') {
-      const pat = brightWashiPattern || washiPattern || '#faf8f2';
-      ctx.strokeStyle = pat;
-      ctx.globalAlpha = 0.38;
-      ctx.lineWidth = width * 1.14;
-      ctx.beginPath();
-      tracePathOrQuad(ctx, p1.x, p1.y, p2.x, p2.y, cx, cy, hasCtrl);
-      ctx.stroke();
+      // Exact 1:1 untouched Echizen Washi pattern so strokes match blank paper pixel-for-pixel
+      const pat = washiPattern || brightWashiPattern || '#f1e9d9';
+      const isDot = !hasCtrl && Math.hypot(p2.x - p1.x, p2.y - p1.y) < 0.05;
+      if (isDot) {
+        const r = Math.max(0.5, width * 0.5);
+        ctx.fillStyle = pat;
+        ctx.globalAlpha = 0.32;
+        ctx.beginPath();
+        ctx.arc(p1.x, p1.y, r * 1.08, 0, Math.PI * 2);
+        ctx.fill();
 
-      ctx.globalAlpha = 1;
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      tracePathOrQuad(ctx, p1.x, p1.y, p2.x, p2.y, cx, cy, hasCtrl);
-      ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.arc(p1.x, p1.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = pat;
+        ctx.globalAlpha = 0.32;
+        ctx.lineWidth = width * 1.08;
+        ctx.beginPath();
+        tracePathOrQuad(ctx, p1.x, p1.y, p2.x, p2.y, cx, cy, hasCtrl);
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        tracePathOrQuad(ctx, p1.x, p1.y, p2.x, p2.y, cx, cy, hasCtrl);
+        ctx.stroke();
+      }
       ctx.restore();
       return;
     }
@@ -398,13 +414,16 @@
       const organicBreath = 1 + (sumiWaveLeft(sx, sy) + sumiWaveRight(sx, sy)) * (isFine ? 0.14 : 0.34);
       const effR = r * organicBreath;
 
+      const cosAng = Math.cos(ang);
+      const sinAng = Math.sin(ang);
+
       const placeCoreBlob = isFine || isMedium || hBase > 0.24 || isCap;
       if (placeCoreBlob) {
         const bh = detCoordHash(sx + 17.3, sy - 13.7, seedVal * 0.37 + 5.1);
         const lateralShift = (bh - 0.5) * effR * (isFine ? 0.14 : (isThick ? 0.42 : 0.30));
         const fwdShift = (((bh * 7) % 1) - 0.5) * effR * 0.32;
-        const bx = sx + nx * lateralShift + Math.cos(ang) * fwdShift;
-        const by = sy + ny * lateralShift + Math.sin(ang) * fwdShift;
+        const bx = sx + nx * lateralShift + cosAng * fwdShift;
+        const by = sy + ny * lateralShift + sinAng * fwdShift;
 
         const rxScale = isFine ? (0.94 + bh * 0.24) : (isThick ? (0.56 + bh * 0.32) : (0.68 + bh * 0.28));
         const ryScale = isFine ? (0.76 + ((bh * 11) % 1) * 0.22) : (isThick ? (0.36 + ((bh * 11) % 1) * 0.24) : (0.48 + ((bh * 11) % 1) * 0.22));
@@ -437,8 +456,8 @@
         const latOff = (lane * spreadFrac + (kh - 0.5) * 0.38) * effR;
         const alongOff = (kh2 - 0.5) * effR * (isCap ? 0.45 : 0.85);
 
-        const px = sx + nx * latOff + Math.cos(ang) * alongOff;
-        const py = sy + ny * latOff + Math.sin(ang) * alongOff;
+        const px = sx + nx * latOff + cosAng * alongOff;
+        const py = sy + ny * latOff + sinAng * alongOff;
 
         // Mix forward & occasional reverse shards just like flung ink streaks
         const flipDir = !isFine && ((kh * 13) % 1) > 0.76 ? Math.PI : 0;
@@ -472,8 +491,8 @@
       if (!isFine && hBase > (isMedium ? 0.58 : 0.34)) {
         const side = h2 > 0.5 ? 1 : -1;
         const gap = effR * (1.02 + ((hBase * 17) % 1) * (isThick ? 0.72 : 0.52));
-        const fx = sx + nx * (side * gap) + Math.cos(ang) * ((h2 - 0.5) * effR * 0.7);
-        const fy = sy + ny * (side * gap) + Math.sin(ang) * ((h2 - 0.5) * effR * 0.7);
+        const fx = sx + nx * (side * gap) + cosAng * ((h2 - 0.5) * effR * 0.7);
+        const fy = sy + ny * (side * gap) + sinAng * ((h2 - 0.5) * effR * 0.7);
         const fleckR = Math.max(0.55, Math.min(2.0, r * (0.10 + ((hBase * 29) % 1) * 0.11)));
         const fleckLen = Math.min(12.0, fleckR * (2.6 + ((h2 * 13) % 1) * 2.6));
         const fleckAng = ang + side * (0.04 + ((hBase * 23) % 1) * 0.28);
@@ -769,22 +788,44 @@
       this.washiToothPattern = buildWashiToothPattern(this.strokeMaskedCtx);
 
       this.activeBufferedTool = null;
+      this.bufferedInkDirty = false;
 
       // Sparse checkpoints: Map<strokeCount, HTMLCanvasElement>
       this.checkpoints = new Map();
     }
 
+    clearFxCanvas() {
+      this.fxCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      if (this.fxCanvas && typeof this.fxCanvas.width === 'number') {
+        // Force GPU Canvas2D resource reallocation so Chromium Skia never retains a stale frame after clearRect
+        this.fxCanvas.width = 1;
+        this.fxCanvas.width = CANVAS_SIZE;
+      }
+    }
+
     clearAll() {
       this.drawCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-      this.fxCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      if (this.drawCanvas && typeof this.drawCanvas.width === 'number') {
+        this.drawCanvas.width = 1;
+        this.drawCanvas.width = CANVAS_SIZE;
+      }
+      this.clearFxCanvas();
       this.committedCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.strokeBaseCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.strokeHaloCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.strokeCoreCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.strokeMaskedCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.activeBufferedTool = null;
+      this.bufferedInkDirty = false;
       this.committedCount = 0;
       this.checkpoints.clear();
+    }
+
+    flushBufferedInk(targetCtx = this.drawCtx) {
+      if (!this.bufferedInkDirty || !this.activeBufferedTool) return false;
+      this.compositeBufferedInkTo(targetCtx, this.activeBufferedTool, this.strokeBaseCanvas);
+      this.bufferedInkDirty = false;
+      return true;
     }
 
     compositeBufferedInkTo(targetCtx, tool, baseCanvas = null) {
@@ -825,7 +866,7 @@
       targetCtx.restore();
     }
 
-    renderSegment(p1, p2, tool, width, targetCtx = this.drawCtx, pCtrl = null, nStart = null, nEnd = null, arcLen = 0) {
+    renderSegment(p1, p2, tool, width, targetCtx = this.drawCtx, pCtrl = null, nStart = null, nEnd = null, arcLen = 0, deferComposite = false) {
       const canDualBuffer =
         targetCtx === this.drawCtx &&
         (tool === 'sumi' || tool === 'usuzumi' || tool === 'shu') &&
@@ -835,11 +876,15 @@
       if (canDualBuffer) {
         const isStart = Boolean(p1 && p1.strokeStart) || this.activeBufferedTool !== tool;
         if (isStart) {
+          if (this.bufferedInkDirty) {
+            this.flushBufferedInk(this.drawCtx);
+          }
           this.strokeBaseCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
           this.strokeBaseCtx.drawImage(this.drawCanvas, 0, 0);
           this.strokeHaloCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
           this.strokeCoreCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
           this.activeBufferedTool = tool;
+          this.bufferedInkDirty = false;
         }
 
         renderStrokeSegment(
@@ -857,14 +902,23 @@
           arcLen
         );
 
-        this.compositeBufferedInkTo(this.drawCtx, tool, this.strokeBaseCanvas);
+        const isCapEnd = Boolean(p2 && p2.capEnd);
+        if (deferComposite && !isCapEnd) {
+          this.bufferedInkDirty = true;
+        } else {
+          this.compositeBufferedInkTo(this.drawCtx, tool, this.strokeBaseCanvas);
+          this.bufferedInkDirty = false;
+        }
 
-        if (p2 && p2.capEnd) {
+        if (isCapEnd) {
           this.activeBufferedTool = null;
         }
         return;
       }
 
+      if (this.bufferedInkDirty && targetCtx === this.drawCtx) {
+        this.flushBufferedInk(this.drawCtx);
+      }
       this.activeBufferedTool = null;
       renderStrokeSegment(
         targetCtx,
@@ -886,12 +940,12 @@
      * Incrementally renders the latest C1-continuous midpoint quadratic Bezier spline segment
      * during live pointer movement.
      */
-    renderLiveSplineStep(pts, tool, targetCtx = this.drawCtx, arcLen = 0) {
+    renderLiveSplineStep(pts, tool, targetCtx = this.drawCtx, arcLen = 0, deferComposite = false) {
       const len = pts ? pts.length : 0;
       if (len === 0) return;
       if (len === 1) {
         const startPt = { x: pts[0].x, y: pts[0].y, w: pts[0].w, strokeStart: true };
-        this.renderSegment(startPt, startPt, tool, pts[0].w, targetCtx, null, null, null, 0);
+        this.renderSegment(startPt, startPt, tool, pts[0].w, targetCtx, null, null, null, 0, deferComposite);
         return;
       }
       if (len === 2) {
@@ -901,7 +955,7 @@
           y: (pts[0].y + pts[1].y) * 0.5,
           w: (pts[0].w + pts[1].w) * 0.5
         };
-        this.renderSegment(pts[0], mid, tool, mid.w, targetCtx, null, n0, n0, arcLen * 0.5);
+        this.renderSegment(pts[0], mid, tool, mid.w, targetCtx, null, n0, n0, arcLen * 0.5, deferComposite);
         return;
       }
 
@@ -912,7 +966,7 @@
       const m2 = { x: (pB.x + pC.x) * 0.5, y: (pB.y + pC.y) * 0.5, w: (pB.w + pC.w) * 0.5 };
       const n1 = computeUnitNormal(pA.x, pA.y, pB.x, pB.y);
       const n2 = computeUnitNormal(pB.x, pB.y, pC.x, pC.y);
-      this.renderSegment(m1, m2, tool, pB.w, targetCtx, pB, n1, n2, Math.max(0, arcLen - n2.dist));
+      this.renderSegment(m1, m2, tool, pB.w, targetCtx, pB, n1, n2, Math.max(0, arcLen - n2.dist), deferComposite);
     }
 
     /**
@@ -921,6 +975,7 @@
     renderLiveSplineTail(pts, tool, targetCtx = this.drawCtx, arcLen = 0) {
       const len = pts ? pts.length : 0;
       if (len === 1) {
+        if (targetCtx === this.drawCtx) this.flushBufferedInk(this.drawCtx);
         this.activeBufferedTool = null;
         return;
       }
@@ -934,7 +989,7 @@
       };
       const finalPt = { x: pLast.x, y: pLast.y, w: pLast.w, capEnd: true };
       const nLast = computeUnitNormal(pPrev.x, pPrev.y, pLast.x, pLast.y);
-      this.renderSegment(lastMid, finalPt, tool, pLast.w, targetCtx, null, nLast, nLast, arcLen);
+      this.renderSegment(lastMid, finalPt, tool, pLast.w, targetCtx, null, nLast, nLast, arcLen, false);
     }
 
     renderWholeStroke(stroke, targetCtx = this.drawCtx) {
@@ -987,7 +1042,9 @@
      * and saves periodic checkpoints for fast Undo.
      */
     syncCommittedFromDrawCanvas(strokeCount) {
+      this.flushBufferedInk(this.drawCtx);
       this.activeBufferedTool = null;
+      this.bufferedInkDirty = false;
       this.committedCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.committedCtx.drawImage(this.drawCanvas, 0, 0);
       this.committedCount = strokeCount;
@@ -1018,6 +1075,7 @@
      */
     redrawAllStrokes(strokes, forceFullReplay = false) {
       this.activeBufferedTool = null;
+      this.bufferedInkDirty = false;
       const targetLen = strokes.length;
 
       if (targetLen === 0) {
@@ -1100,8 +1158,8 @@
         grad.addColorStop(0, 'rgba(224, 54, 30, 0.88)');
         grad.addColorStop(1, 'rgba(186, 36, 18, 0)');
       } else if (seg.tool === 'white') {
-        grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        grad.addColorStop(0, 'rgba(246, 239, 224, 0.90)');
+        grad.addColorStop(1, 'rgba(241, 233, 217, 0)');
       } else if (seg.tool === 'usuzumi') {
         grad.addColorStop(0, 'rgba(38, 36, 44, 0.56)');
         grad.addColorStop(1, 'rgba(24, 24, 32, 0)');
@@ -1129,7 +1187,7 @@
         ? 'rgba(216, 176, 56, 0.9)'
         : (seg.tool === 'shu'
           ? 'rgba(202, 46, 26, 0.92)'
-          : (seg.tool === 'white' ? 'rgba(248, 245, 238, 0.92)' : 'rgba(18, 18, 24, 0.88)'));
+          : (seg.tool === 'white' ? 'rgba(244, 237, 222, 0.94)' : 'rgba(18, 18, 24, 0.88)'));
       fxCtx.beginPath();
       fxCtx.moveTo(x, y);
       fxCtx.lineTo(fx + nx * 4.5, fy + ny * 4.5);
@@ -1160,7 +1218,7 @@
         cancelAnimationFrame(this.goldFxRafId);
         this.goldFxRafId = null;
       }
-      this.fxCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      this.clearFxCanvas();
     }
 
     runGoldPowderShowerAnimation(seed, soundEngine) {
@@ -1206,7 +1264,7 @@
         if (p < 1) {
           this.goldFxRafId = requestAnimationFrame(step);
         } else {
-          fxCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+          this.clearFxCanvas();
           this.goldFxRafId = null;
         }
       };
